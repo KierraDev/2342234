@@ -2,9 +2,9 @@ name: Creator Mode Build
 
 on:
   push:
-    branches: [ master, develop ]
+    branches: [ main, master, develop ]
   pull_request:
-    branches: [ master ]
+    branches: [ main, master ]
   workflow_dispatch:
 
 jobs:
@@ -12,14 +12,13 @@ jobs:
     runs-on: macos-latest
 
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
         with:
           submodules: 'recursive'
           fetch-depth: '0'
 
       - name: Set active Xcode path
         run: |
-          # Use Xcode 16.2 which is available on macos-latest
           sudo xcode-select -s /Applications/Xcode_16.2.app/Contents/Developer
           xcodebuild -version
 
@@ -83,14 +82,11 @@ jobs:
           path: /Users/Shared/telegram-ios/build/artifacts/Telegram.DSYMs.zip
 
       - name: Create Release
-        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/master')
-        id: create_release
-        uses: actions/create-release@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'))
+        uses: softprops/action-gh-release@v2
         with:
           tag_name: creator-mode-${{ env.BUILD_NUMBER }}
-          release_name: Telegram Creator Mode ${{ env.APP_VERSION }} (${{ env.BUILD_NUMBER }})
+          name: Telegram Creator Mode ${{ env.APP_VERSION }} (${{ env.BUILD_NUMBER }})
           body: |
             Creator Mode iOS Client Build
             Version: ${{ env.APP_VERSION }}
@@ -103,25 +99,6 @@ jobs:
             - Local staging mode for video recording
           draft: false
           prerelease: true
-
-      - name: Upload Release IPA
-        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/master')
-        uses: actions/upload-release-asset@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: /Users/Shared/telegram-ios/build/artifacts/Telegram.ipa
-          asset_name: Telegram-CreatorMode.ipa
-          asset_content_type: application/zip
-
-      - name: Upload Release DSYM
-        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/master')
-        uses: actions/upload-release-asset@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: /Users/Shared/telegram-ios/build/artifacts/Telegram.DSYMs.zip
-          asset_name: Telegram-DSYMs.zip
-          asset_content_type: application/zip
+          files: |
+            /Users/Shared/telegram-ios/build/artifacts/Telegram.ipa
+            /Users/Shared/telegram-ios/build/artifacts/Telegram.DSYMs.zip
