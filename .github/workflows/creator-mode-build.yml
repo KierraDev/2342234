@@ -19,7 +19,8 @@ jobs:
 
       - name: Set active Xcode path
         run: |
-          sudo xcode-select -s /Applications/Xcode_16.2.app/Contents/Developer
+          ls /Applications/ | grep Xcode
+          sudo xcode-select -s $(ls -d /Applications/Xcode*.app | sort -V | tail -1)/Contents/Developer
           xcodebuild -version
 
       - name: Create canonical source directory
