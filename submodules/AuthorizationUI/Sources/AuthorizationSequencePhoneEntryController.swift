@@ -13,6 +13,7 @@ import PhoneNumberFormat
 import DebugSettingsUI
 import MessageUI
 import AuthenticationServices
+import SGStrings
 
 public final class AuthorizationSequencePhoneEntryController: ViewController, MFMailComposeViewControllerDelegate, ASAuthorizationControllerDelegate, ASAuthorizationControllerPresentationContextProviding {
     private var controllerNode: AuthorizationSequencePhoneEntryControllerNode {
@@ -20,6 +21,7 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
     }
     
     private var validLayout: ContainerViewLayout?
+    private weak var qrLoginController: UIViewController?
     
     private let sharedContext: SharedAccountContext
     private var account: UnauthorizedAccount?
@@ -163,6 +165,9 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
             }
             self.loadAndPresentPasskey(force: true)
         }
+        self.controllerNode.openQrLogin = { [weak self] in
+            self?.presentQrLogin()
+        }
         
         if let (code, name, number) = self.currentData {
             self.controllerNode.codeAndNumber = (code, name, number)
@@ -201,6 +206,87 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
         }
         
         self.loadAndPresentPasskey(force: false)
+    }
+
+    private func presentQrLogin() {
+        guard self.account != nil, !self.inProgress, self.qrLoginController == nil, self.view.window != nil else {
+            return
+        }
+        let strings = self.presentationData.strings
+        let language = strings.baseLanguageCode
+        let controller = UIViewController()
+        controller.modalPresentationStyle = .formSheet
+        controller.isModalInPresentation = true
+        controller.view.backgroundColor = .systemBackground
+
+        let title = UILabel()
+        title.text = i18n("Auth.QrLogin", language)
+        title.font = .preferredFont(forTextStyle: .title2)
+        title.numberOfLines = 0
+        title.textAlignment = .center
+        title.accessibilityTraits = .header
+
+        let instructions = UILabel()
+        instructions.text = i18n("Auth.QrLoginInstructions", language)
+        instructions.font = .preferredFont(forTextStyle: .body)
+        instructions.numberOfLines = 0
+        instructions.textAlignment = .center
+
+        let code = UIImageView()
+        code.contentMode = .center
+        code.backgroundColor = .white
+        code.isAccessibilityElement = true
+        code.accessibilityLabel = title.text
+        let spinner = UIActivityIndicatorView(style: .medium)
+        spinner.color = .darkGray
+        spinner.startAnimating()
+        spinner.translatesAutoresizingMaskIntoConstraints = false
+        code.addSubview(spinner)
+
+        let cancel = UIButton(type: .system)
+        cancel.setTitle(strings.Common_Cancel, for: .normal)
+        cancel.addAction(UIAction { [weak self, weak controller] _ in
+            self?.controllerNode.stopQrLogin()
+            controller?.dismiss(animated: true)
+        }, for: .touchUpInside)
+
+        let stack = UIStackView(arrangedSubviews: [title, instructions, code, cancel])
+        stack.axis = .vertical
+        stack.alignment = .center
+        stack.spacing = 16.0
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        controller.view.addSubview(stack)
+        let safeArea = controller.view.safeAreaLayoutGuide
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: safeArea.leadingAnchor, constant: 24.0),
+            stack.trailingAnchor.constraint(equalTo: safeArea.trailingAnchor, constant: -24.0),
+            stack.centerYAnchor.constraint(equalTo: safeArea.centerYAnchor),
+            title.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            instructions.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            code.widthAnchor.constraint(equalToConstant: 224.0),
+            code.heightAnchor.constraint(equalTo: code.widthAnchor),
+            spinner.centerXAnchor.constraint(equalTo: code.centerXAnchor),
+            spinner.centerYAnchor.constraint(equalTo: code.centerYAnchor),
+            cancel.heightAnchor.constraint(greaterThanOrEqualToConstant: 44.0)
+        ])
+
+        self.controllerNode.qrImageUpdated = { [weak code, weak spinner] image in
+            code?.image = image
+            spinner?.stopAnimating()
+        }
+        self.controllerNode.qrLoginFailed = { [weak code, weak spinner, weak instructions] in
+            spinner?.stopAnimating()
+            code?.isHidden = true
+            instructions?.text = strings.Login_UnknownError
+        }
+        self.controllerNode.qrLoginFinished = { [weak controller] in
+            controller?.dismiss(animated: true)
+        }
+        self.qrLoginController = controller
+        self.view.endEditing(true)
+        self.present(controller, animated: true) { [weak self] in
+            self?.controllerNode.startQrLogin()
+        }
     }
     
     private func loadAndPresentPasskey(force: Bool) {

@@ -116,6 +116,8 @@
 
 "Auth.AccountBackupReminder" = "Make sure you have a backup access method. Keep a SIM for SMS or an additional session logged in to avoid being locked out.";
 "Auth.UnofficialAppCodeTitle" = "You can get the code only with official app";
+"Auth.QrLogin" = "Log in with QR code";
+"Auth.QrLoginInstructions" = "On your phone, open Telegram → Settings → Devices → Link Desktop Device and scan this code.";
 
 "Settings.SmallReactions" = "Small Reactions";
 "Settings.HideReactions" = "Hide Reactions";

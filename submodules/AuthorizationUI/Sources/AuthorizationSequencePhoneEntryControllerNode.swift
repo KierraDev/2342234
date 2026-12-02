@@ -15,6 +15,7 @@ import SolidRoundedButtonNode
 import AuthorizationUtils
 import ManagedAnimationNode
 import Markdown
+import SGStrings
 
 private final class PhoneAndCountryNode: ASDisplayNode {
     let strings: PresentationStrings
@@ -322,10 +323,14 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
     private let contactSyncNode: ContactSyncNode
     private let proceedNode: SolidRoundedButtonNode
     
-    private var qrNode: ASImageNode?
+    private var qrLoginActive = false
     private let exportTokenDisposable = MetaDisposable()
     private let tokenEventsDisposable = MetaDisposable()
     var accountUpdated: ((UnauthorizedAccount) -> Void)?
+    var openQrLogin: (() -> Void)?
+    var qrImageUpdated: ((UIImage) -> Void)?
+    var qrLoginFailed: (() -> Void)?
+    var qrLoginFinished: (() -> Void)?
     
     var retryPasskey: (() -> Void)?
     
@@ -420,8 +425,6 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
         self.noticeActivateAreaNode = AccessibilityAreaNode()
         self.noticeActivateAreaNode.accessibilityTraits = .staticText
         
-        self.noticeNode.attributedText = NSAttributedString(string: account == nil ? strings.ChangePhoneNumberNumber_Help : strings.Login_PhoneAndCountryHelp, font: Font.regular(17.0), textColor: theme.list.itemPrimaryTextColor, paragraphAlignment: .center)
-        
         self.contactSyncNode = ContactSyncNode(theme: theme, strings: strings)
         
         self.phoneAndCountryNode = PhoneAndCountryNode(strings: strings, theme: theme)
@@ -432,6 +435,8 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
         self.proceedNode.accessibilityIdentifier = "Auth.PhoneEntry.ContinueButton"
 
         super.init()
+
+        self.addQrLoginLink(to: NSAttributedString(string: account == nil ? strings.ChangePhoneNumberNumber_Help : strings.Login_PhoneAndCountryHelp, font: Font.regular(17.0), textColor: theme.list.itemPrimaryTextColor, paragraphAlignment: .center))
         
         self.setViewBlock({
             return UITracingLayerView()
@@ -461,7 +466,11 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
             guard let self else {
                 return
             }
-            if let _ = attributes[NSAttributedString.Key(rawValue: "URL")] as? String {
+            if attributes[NSAttributedString.Key(rawValue: "URL")] as? String == "qr-login" {
+                if !self.inProgress {
+                    self.openQrLogin?()
+                }
+            } else if let _ = attributes[NSAttributedString.Key(rawValue: "URL")] as? String {
                 self.retryPasskey?()
             }
         }
@@ -508,9 +517,6 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
         super.didLoad()
         
         self.titleNode.view.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(self.debugTap(_:))))
-        #if DEBUG && false
-        self.noticeNode.view.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(self.debugQrTap(_:))))
-        #endif
     }
     
     private var animationSnapshotView: UIView?
@@ -597,7 +603,20 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
             attributedText.addAttribute(.attachment, value: chevronImage, range: NSRange(range, in: attributedText.string))
         }
         
-        self.noticeNode.attributedText = attributedText
+        self.addQrLoginLink(to: attributedText)
+    }
+
+    private func addQrLoginLink(to text: NSAttributedString) {
+        let updated = NSMutableAttributedString(attributedString: text)
+        if self.account != nil {
+            let link = NSMutableAttributedString(attributedString: NSAttributedString(
+                string: "\n\n" + i18n("Auth.QrLogin", self.strings.baseLanguageCode),
+                font: Font.regular(17.0), textColor: self.theme.list.itemAccentColor, paragraphAlignment: .center
+            ))
+            link.addAttribute(NSAttributedString.Key(rawValue: "URL"), value: "qr-login", range: NSRange(location: 2, length: link.length - 2))
+            updated.append(link)
+        }
+        self.noticeNode.attributedText = updated
     }
     
     func containerLayoutUpdated(_ layout: ContainerViewLayout, navigationBarHeight: CGFloat, transition: ContainedViewLayoutTransition) {
@@ -725,22 +744,22 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
         }
     }
     
-    @objc private func debugQrTap(_ recognizer: UITapGestureRecognizer) {
-        if self.qrNode == nil {
-            let qrNode = ASImageNode()
-            qrNode.frame = CGRect(origin: CGPoint(x: 16.0, y: 64.0 + 16.0), size: CGSize(width: 200.0, height: 200.0))
-            self.qrNode = qrNode
-            self.addSubnode(qrNode)
-            
-            self.refreshQrToken()
-        }
+    func startQrLogin() {
+        self.qrLoginActive = true
+        self.refreshQrToken()
+    }
+
+    func stopQrLogin() {
+        self.qrLoginActive = false
+        self.exportTokenDisposable.set(nil)
     }
     
     private func refreshQrToken() {
-        guard let account = self.account else {
+        guard self.qrLoginActive, let account = self.account else {
             return
         }
         let sharedContext = self.sharedContext
+        let syncContacts = self.syncContacts
         let tokenSignal = sharedContext.activeAccountContexts
         |> castError(ExportAuthTransferTokenError.self)
         |> take(1)
@@ -752,30 +771,30 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
             let allProductionUserIds = activeProductionUserIds
             let allTestingUserIds = activeTestingUserIds
             
-            return TelegramEngineUnauthorized(account: account).auth.exportAuthTransferToken(accountManager: sharedContext.accountManager, otherAccountUserIds: account.testingEnvironment ? allTestingUserIds : allProductionUserIds, syncContacts: true)
+            return TelegramEngineUnauthorized(account: account).auth.exportAuthTransferToken(accountManager: sharedContext.accountManager, otherAccountUserIds: account.testingEnvironment ? allTestingUserIds : allProductionUserIds, syncContacts: syncContacts)
         }
         
         self.exportTokenDisposable.set((tokenSignal
         |> deliverOnMainQueue).startStrict(next: { [weak self] result in
-            guard let strongSelf = self else {
+            guard let strongSelf = self, strongSelf.qrLoginActive else {
                 return
             }
             switch result {
             case let .displayToken(token):
                 var tokenString = token.value.base64EncodedString()
-                //print("export token \(tokenString)")
                 tokenString = tokenString.replacingOccurrences(of: "+", with: "-")
                 tokenString = tokenString.replacingOccurrences(of: "/", with: "_")
+                tokenString = tokenString.replacingOccurrences(of: "=", with: "")
                 let urlString = "tg://login?token=\(tokenString)"
                 let _ = (qrCode(string: urlString, color: .black, backgroundColor: .white, icon: .none)
                 |> deliverOnMainQueue).startStandalone(next: { _, generate in
-                    guard let strongSelf = self else {
+                    guard let strongSelf = self, strongSelf.qrLoginActive else {
                         return
                     }
                     
                     let context = generate(TransformImageArguments(corners: ImageCorners(), imageSize: CGSize(width: 200.0, height: 200.0), boundingSize: CGSize(width: 200.0, height: 200.0), intrinsicInsets: UIEdgeInsets()))
                     if let image = context?.generateImage() {
-                        strongSelf.qrNode?.image = image
+                        strongSelf.qrImageUpdated?(image)
                     }
                 })
                 
@@ -797,9 +816,21 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
                     self?.refreshQrToken()
                 }))
                 strongSelf.refreshQrToken()
-            case .loggedIn, .passwordRequested:
-                strongSelf.exportTokenDisposable.set(nil)
+            case let .passwordRequested(account):
+                if strongSelf.account !== account {
+                    strongSelf.account = account
+                    strongSelf.accountUpdated?(account)
+                }
+                strongSelf.stopQrLogin()
+                strongSelf.qrLoginFinished?()
+            case .loggedIn:
+                strongSelf.stopQrLogin()
+                strongSelf.qrLoginFinished?()
             }
+        }, error: { [weak self] _ in
+            guard let self, self.qrLoginActive else { return }
+            self.stopQrLogin()
+            self.qrLoginFailed?()
         }))
     }
 }
