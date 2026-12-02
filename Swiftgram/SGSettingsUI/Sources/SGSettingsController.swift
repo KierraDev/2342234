@@ -74,8 +74,6 @@ private enum SGBoolSetting: String {
     case contextShowReply
     case contextShowPin
     case contextShowSaveMedia
-    case creatorModeEnabled
-    case creatorModeFocusMode
     case contextShowMessageReplies
     case contextShowJson
     case disableScrollToNextChannel

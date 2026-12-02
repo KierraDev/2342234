@@ -1,168 +1,76 @@
-import Foundation
-import UIKit
+import AccountContext
 import Display
+import ItemListUI
+import SGItemListUI
+import SGSimpleSettings
 import SwiftSignalKit
 import TelegramCore
 import TelegramPresentationData
-import ItemListUI
-import PresentationDataUtils
-import AccountContext
-import SGSimpleSettings
+
+private enum CreatorModeSection: Int32, SGItemListSection {
+    case mode
+    case configuration
+    case commands
+}
+
+private enum CreatorModeToggle: Hashable {
+    case enabled
+    case focus
+}
+
+private enum CreatorModeLink: Hashable {
+    case targetChat
+    case appearanceProfile
+}
+
+private typealias CreatorModeEntry = SGItemListUIEntry<CreatorModeSection, CreatorModeToggle, AnyHashable, AnyHashable, CreatorModeLink, AnyHashable>
+private typealias CreatorModeArguments = SGItemListArguments<CreatorModeToggle, AnyHashable, AnyHashable, CreatorModeLink, AnyHashable>
 
 public func creatorModeSettingsController(context: AccountContext) -> ViewController {
-    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
-
-    // Get current account ID
     let accountId = context.account.peerId.id._internalGetInt64Value()
-
-    // Load current settings
-    let settings = CreatorModeManager.shared.loadSettings(accountId: accountId)
-
-    let statePromise = ValuePromise(settings, ignoreRepeated: true)
-    let stateValue = Atomic(value: settings)
-    let updateState: ((CreatorSceneSettings) -> CreatorSceneSettings) -> Void = { f in
-        statePromise.set(stateValue.modify { f($0) })
-    }
-
-    var presentControllerImpl: ((ViewController, ViewControllerPresentationArguments?) -> Void)?
-    var pushControllerImpl: ((ViewController) -> Void)?
-
-    let signal = combineLatest(
-        statePromise.get(),
-        context.sharedContext.presentationData
-    )
-    |> map { settings, presentationData -> (ItemListControllerState, (ItemListNodeState, Any)) in
-        var entries: [ItemListEntry] = []
-
-        // Header
-        entries.append(ItemListSectionHeaderItem(
-            presentationData: ItemListPresentationData(presentationData),
-            text: "Creator Mode",
-            sectionId: 0
-        ))
-
-        // Enable toggle
-        entries.append(ItemListSwitchItem(
-            presentationData: ItemListPresentationData(presentationData),
-            title: "Enable Creator Mode",
-            value: settings.enabled,
-            sectionId: 0,
-            style: .blocks,
-            updated: { value in
-                updateState { current in
-                    var updated = current
-                    updated.enabled = value
-                    try? CreatorModeManager.shared.saveSettings(updated)
-                    return updated
-                }
-            }
-        ))
-
-        // Focus mode toggle
-        entries.append(ItemListSwitchItem(
-            presentationData: ItemListPresentationData(presentationData),
-            title: "Focus Mode",
-            value: settings.focusModeEnabled,
-            enabled: settings.enabled,
-            sectionId: 0,
-            style: .blocks,
-            updated: { value in
-                updateState { current in
-                    var updated = current
-                    updated.focusModeEnabled = value
-                    try? CreatorModeManager.shared.saveSettings(updated)
-                    return updated
-                }
-            }
-        ))
-
-        // Info text
-        entries.append(ItemListTextItem(
-            presentationData: ItemListPresentationData(presentationData),
-            text: .plain("Creator Mode allows you to stage video recording scenarios with profile overrides and gift commands. Focus Mode hides all chats except the target chat."),
-            sectionId: 0
-        ))
-
-        // Target chat section
-        if settings.enabled {
-            entries.append(ItemListSectionHeaderItem(
-                presentationData: ItemListPresentationData(presentationData),
-                text: "Configuration",
-                sectionId: 1
-            ))
-
-            // Target chat selection (placeholder)
-            let targetChatTitle = settings.targetChatPeerId != nil ? "Chat Selected" : "Select Target Chat"
-            entries.append(ItemListDisclosureItem(
-                presentationData: ItemListPresentationData(presentationData),
-                title: "Target Chat",
-                label: targetChatTitle,
-                sectionId: 1,
-                style: .blocks,
-                action: {
-                    // TODO: Present chat selection screen
-                }
-            ))
-
-            // Appearance profile selection (placeholder)
-            let profileTitle = settings.appearanceProfilePeerId != nil ? "Profile Selected" : "Select Appearance Profile"
-            entries.append(ItemListDisclosureItem(
-                presentationData: ItemListPresentationData(presentationData),
-                title: "Appearance Profile",
-                label: profileTitle,
-                sectionId: 1,
-                style: .blocks,
-                action: {
-                    // TODO: Present profile selection screen
-                }
-            ))
-
-            entries.append(ItemListTextItem(
-                presentationData: ItemListPresentationData(presentationData),
-                text: .plain("Select the chat where messages will appear to come from the appearance profile instead of the real sender."),
-                sectionId: 1
-            ))
+    let manager = CreatorModeManager.shared
+    let settings = ValuePromise(manager.loadSettings(accountId: accountId), ignoreRepeated: true)
+    let arguments = CreatorModeArguments(context: context, setBoolValue: { setting, value in
+        var updated = manager.loadSettings(accountId: accountId)
+        switch setting {
+        case .enabled:
+            updated.enabled = value
+        case .focus:
+            updated.focusModeEnabled = value
         }
+        do {
+            try manager.saveSettings(updated)
+            settings.set(updated)
+        } catch {
+            settings.set(manager.loadSettings(accountId: accountId))
+        }
+    })
 
-        // Gift commands section
-        entries.append(ItemListSectionHeaderItem(
-            presentationData: ItemListPresentationData(presentationData),
-            text: "Gift Commands",
-            sectionId: 2
-        ))
-
-        entries.append(ItemListTextItem(
-            presentationData: ItemListPresentationData(presentationData),
-            text: .plain("Send messages like 'gift plushpepe 1337' or 'gift plushpepe-1337' to display collectible gift events locally."),
-            sectionId: 2
-        ))
+    let signal = combineLatest(settings.get(), context.sharedContext.presentationData)
+    |> map { settings, presentationData -> (ItemListControllerState, (ItemListNodeState, Any)) in
+        let listPresentationData = ItemListPresentationData(presentationData)
+        var entries: [CreatorModeEntry] = [
+            .header(id: 0, section: .mode, text: "Creator Mode", badge: nil),
+            .toggle(id: 1, section: .mode, settingName: .enabled, value: settings.enabled, text: "Enable Creator Mode", enabled: true),
+            .toggle(id: 2, section: .mode, settingName: .focus, value: settings.focusModeEnabled, text: "Focus Mode", enabled: settings.enabled)
+        ]
+        if settings.enabled {
+            entries.append(.header(id: 3, section: .configuration, text: "Configuration", badge: nil))
+            entries.append(.disclosure(id: 4, section: .configuration, link: .targetChat, text: settings.targetChatPeerId == nil ? "Select Target Chat" : "Target Chat"))
+            entries.append(.disclosure(id: 5, section: .configuration, link: .appearanceProfile, text: settings.appearanceProfilePeerId == nil ? "Select Appearance Profile" : "Appearance Profile"))
+        }
+        entries.append(.header(id: 6, section: .commands, text: "Gift Commands", badge: nil))
+        entries.append(.notice(id: 7, section: .commands, text: "gift plushpepe 1337 or gift plushpepe-1337"))
 
         let controllerState = ItemListControllerState(
-            presentationData: ItemListPresentationData(presentationData),
+            presentationData: listPresentationData,
             title: .text("Creator Mode"),
             leftNavigationButton: nil,
             rightNavigationButton: nil,
             backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back)
         )
-
-        let listState = ItemListNodeState(
-            presentationData: ItemListPresentationData(presentationData),
-            entries: entries,
-            style: .blocks
-        )
-
-        return (controllerState, (listState, ()))
+        let listState = ItemListNodeState(presentationData: listPresentationData, entries: entries, style: .blocks)
+        return (controllerState, (listState, arguments))
     }
-
-    let controller = ItemListController(context: context, state: signal)
-
-    presentControllerImpl = { [weak controller] c, a in
-        controller?.present(c, in: .window(.root), with: a)
-    }
-
-    pushControllerImpl = { [weak controller] c in
-        (controller?.navigationController as? NavigationController)?.pushViewController(c)
-    }
-
-    return controller
+    return ItemListController(context: context, state: signal)
 }
