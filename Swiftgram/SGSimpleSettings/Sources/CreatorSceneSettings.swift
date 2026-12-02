@@ -67,8 +67,8 @@ public enum CreatorSceneStorage {
     /// Clear all Creator Mode settings
     public static func clearAll(defaults: UserDefaults = .standard) {
         let allKeys = defaults.dictionaryRepresentation().keys
-        for key in allKeys where key.hasPrefix(key) {
-            defaults.removeObject(forKey: key)
+        for accountKey in allKeys where accountKey.hasPrefix("\(key).") {
+            defaults.removeObject(forKey: accountKey)
         }
         defaults.synchronize()
     }

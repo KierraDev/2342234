@@ -22,7 +22,7 @@ public struct CreatorGiftCommand: Equatable {
         let parts = trimmed.split(whereSeparator: { $0.isWhitespace })
 
         // Must start with "gift" keyword
-        guard parts.count >= 2, parts[0].lowercased() == "gift" else {
+        guard (parts.count == 2 || parts.count == 3), parts[0].lowercased() == "gift" else {
             return nil
         }
 
