@@ -463,15 +463,8 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
             }
         }
         self.noticeNode.tapAttributeAction = { [weak self] attributes, _ in
-            guard let self else {
-                return
-            }
-            if attributes[NSAttributedString.Key(rawValue: "URL")] as? String == "qr-login" {
-                if !self.inProgress {
-                    self.openQrLogin?()
-                }
-            } else if let _ = attributes[NSAttributedString.Key(rawValue: "URL")] as? String {
-                self.retryPasskey?()
+            if let link = attributes[NSAttributedString.Key(rawValue: "URL")] as? String {
+                self?.openNoticeLink(link)
             }
         }
         self.noticeNode.linkHighlightColor = theme.list.itemAccentColor.withAlphaComponent(0.2)
@@ -618,6 +611,16 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
         }
         self.noticeNode.attributedText = updated
     }
+
+    private func openNoticeLink(_ link: String) {
+        if link == "qr-login" {
+            if !self.inProgress {
+                self.openQrLogin?()
+            }
+        } else {
+            self.retryPasskey?()
+        }
+    }
     
     func containerLayoutUpdated(_ layout: ContainerViewLayout, navigationBarHeight: CGFloat, transition: ContainedViewLayoutTransition) {
         var insets = layout.insets(options: [])
@@ -706,9 +709,10 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
         transition.updateFrame(node: self.managedAnimationNode, frame: self.animationNode.frame)
         
         self.titleActivateAreaNode.frame = self.titleNode.frame
-        // The notice may carry the "log in using Passkey" link: a link element whose activation is the link's tap.
-        self.noticeActivateAreaNode.applyAccessibilityText(self.noticeNode.attributedText ?? NSAttributedString(), linkAttribute: NSAttributedString.Key(rawValue: "URL"), open: { [weak self] _ in
-            self?.retryPasskey?()
+        self.noticeActivateAreaNode.applyAccessibilityText(self.noticeNode.attributedText ?? NSAttributedString(), linkAttribute: NSAttributedString.Key(rawValue: "URL"), open: { [weak self] value in
+            if let link = value as? String {
+                self?.openNoticeLink(link)
+            }
         })
         self.noticeActivateAreaNode.frame = self.noticeNode.frame
     }
