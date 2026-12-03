@@ -1,5 +1,6 @@
 import AccountContext
 import ChatTitleView
+import LocalizedPeerData
 import SwiftSignalKit
 import TelegramCore
 
@@ -71,7 +72,8 @@ extension ChatControllerImpl {
             peerPresences: presences,
             cachedData: nil
         )
-        return .peer(peerView: peer, customTitle: nil, customSubtitle: nil, onlineMemberCount: (nil, nil),
+        let name = appearance.peer.displayTitle(strings: self.presentationData.strings, displayOrder: self.presentationData.nameDisplayOrder)
+        return .peer(peerView: peer, customTitle: name, customSubtitle: nil, onlineMemberCount: (nil, nil),
                      isScheduledMessages: false, isMuted: isMuted, customMessageCount: nil, hidePeerStatus: false, isEnabled: isEnabled)
     }
 }
