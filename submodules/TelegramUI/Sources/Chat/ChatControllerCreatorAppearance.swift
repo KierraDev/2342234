@@ -1,6 +1,7 @@
 import AccountContext
 import ChatTitleView
 import LocalizedPeerData
+import SGSimpleSettings
 import SwiftSignalKit
 import TelegramCore
 
@@ -19,7 +20,7 @@ extension ChatControllerImpl {
         }
 
         let context = self.context
-        self.creatorChatAppearanceDisposable.set((creatorModeSceneSettings(context: context)
+        self.creatorChatAppearanceDisposable.set((CreatorModeManager.shared.observeSettings(accountId: context.account.peerId.id._internalGetInt64Value())
         |> map { settings -> EnginePeer.Id? in
             guard settings.isActive, settings.targetChatPeerId == chatId.id._internalGetInt64Value(),
                   let id = settings.appearanceProfilePeerId else {

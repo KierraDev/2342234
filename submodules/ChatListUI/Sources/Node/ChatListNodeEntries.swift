@@ -105,6 +105,7 @@ enum ChatListNodeEntry: Comparable, Identifiable {
         var mediaDraftContentType: EngineChatList.MediaDraftContentType?
         var peer: EngineRenderedPeer
         var avatarPeer: EngineRenderedPeer?
+        var appearancePeer: EnginePeer?
         var threadInfo: ChatListItemContent.ThreadInfo?
         var presence: EnginePeer.Presence?
         var hasUnseenMentions: Bool
@@ -256,7 +257,7 @@ enum ChatListNodeEntry: Comparable, Identifiable {
             if lhs.peer != rhs.peer {
                 return false
             }
-            if lhs.avatarPeer != rhs.avatarPeer {
+            if lhs.avatarPeer != rhs.avatarPeer || lhs.appearancePeer != rhs.appearancePeer {
                 return false
             }
             if lhs.threadInfo != rhs.threadInfo {

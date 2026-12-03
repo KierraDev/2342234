@@ -1,6 +1,7 @@
 // MARK: Swiftgram
 import SGAPIToken
 import SGAPIWebSettings
+import SGSimpleSettings
 //
 import Foundation
 import UIKit
@@ -481,6 +482,7 @@ private func mappedInsertEntries(context: AccountContext, nodeInteraction: ChatL
                             messages: peerEntry.messages,
                             peer: peer,
                             avatarPeer: peerEntry.avatarPeer,
+                            appearancePeer: peerEntry.appearancePeer,
                             threadInfo: threadInfo,
                             combinedReadState: combinedReadState,
                             isRemovedFromTotalUnreadCount: isRemovedFromTotalUnreadCount,
@@ -854,6 +856,7 @@ private func mappedUpdateEntries(context: AccountContext, nodeInteraction: ChatL
                                 messages: peerEntry.messages,
                                 peer: peer,
                                 avatarPeer: peerEntry.avatarPeer,
+                                appearancePeer: peerEntry.appearancePeer,
                                 threadInfo: threadInfo,
                                 combinedReadState: combinedReadState,
                                 isRemovedFromTotalUnreadCount: isRemovedFromTotalUnreadCount,
@@ -2270,6 +2273,30 @@ public final class ChatListNode: ListViewImpl {
         }
         |> distinctUntilChanged
         
+        typealias CreatorAppearance = (senderId: Int64, peer: EnginePeer, presence: EnginePeer.Presence?)
+        let creatorAppearance: Signal<CreatorAppearance?, NoError>
+        if case .chatList = mode, case .chatList = location, !isSideList {
+            creatorAppearance = CreatorModeManager.shared.observeSettings(accountId: accountPeerId.id._internalGetInt64Value())
+            |> mapToSignal { settings -> Signal<CreatorAppearance?, NoError> in
+                guard settings.isActive, let senderId = settings.targetChatPeerId, let profileId = settings.appearanceProfilePeerId else {
+                    return .single(nil)
+                }
+                let id = EnginePeer.Id(namespace: Namespaces.Peer.CloudUser, id: ._internalFromInt64Value(profileId))
+                return context.engine.data.subscribe(
+                    TelegramEngine.EngineData.Item.Peer.Peer(id: id),
+                    TelegramEngine.EngineData.Item.Peer.Presence(id: id)
+                )
+                |> map { peer, presence in
+                    guard let peer, case .user = peer, !peer.isDeleted else {
+                        return nil
+                    }
+                    return (senderId, peer, presence)
+                }
+            }
+        } else {
+            creatorAppearance = .single(nil)
+        }
+
         let chatListNodeViewTransition = combineLatest(queue: viewProcessingQueue,
             hideArchivedFolderByDefault,
             displayArchiveIntro,
@@ -2279,9 +2306,10 @@ public final class ChatListNode: ListViewImpl {
             self.statePromise.get(),
             contacts,
             chatListFilters,
-            accountIsPremium
+            accountIsPremium,
+            creatorAppearance
         )
-        |> mapToQueue { (hideArchivedFolderByDefault, displayArchiveIntro, storageInfo, savedMessagesPeer, updateAndFilter, state, contacts, chatListFilters, accountIsPremiumAndPeer: ChatListNodeAccountPeerState) -> Signal<ChatListNodeListViewTransition, NoError> in
+        |> mapToQueue { (hideArchivedFolderByDefault, displayArchiveIntro, storageInfo, savedMessagesPeer, updateAndFilter, state, contacts, chatListFilters, accountIsPremiumAndPeer: ChatListNodeAccountPeerState, creatorAppearance) -> Signal<ChatListNodeListViewTransition, NoError> in
             let (update, filter) = updateAndFilter
             let accountIsPremium = accountIsPremiumAndPeer.isPremium
             
@@ -2290,6 +2318,17 @@ public final class ChatListNode: ListViewImpl {
             let innerIsMainTab = location == .chatList(groupId: .root) && chatListFilter == nil
             
             var (rawEntries, isLoading) = chatListNodeEntriesForView(view: update.list, state: state, savedMessagesPeer: savedMessagesPeer, foundPeers: state.foundPeers, hideArchivedFolderByDefault: hideArchivedFolderByDefault, displayArchiveIntro: displayArchiveIntro, mode: mode, chatListLocation: location, contacts: contacts, accountPeerId: accountPeerId, isMainTab: innerIsMainTab)
+            if let appearance = creatorAppearance {
+                rawEntries = rawEntries.map { entry in
+                    guard case var .PeerEntry(peerEntry) = entry, peerEntry.peer.peerId.namespace == Namespaces.Peer.CloudUser,
+                          peerEntry.peer.peerId.id._internalGetInt64Value() == appearance.senderId else {
+                        return entry
+                    }
+                    peerEntry.appearancePeer = appearance.peer
+                    peerEntry.presence = appearance.presence
+                    return .PeerEntry(peerEntry)
+                }
+            }
             if isSideList, case .savedMessagesChats = location, let parentPeer = accountIsPremiumAndPeer.parentPeer, let allThreadsEntry = chatListSideListAllThreadsEntry(entries: rawEntries, parentPeer: parentPeer) {
                 rawEntries.append(allThreadsEntry)
                 rawEntries.sort()

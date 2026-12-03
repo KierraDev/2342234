@@ -5,23 +5,6 @@ import SGSimpleSettings
 import SwiftSignalKit
 import TelegramCore
 
-func creatorModeSceneSettings(context: AccountContext) -> Signal<CreatorSceneSettings, NoError> {
-    let accountId = context.account.peerId.id._internalGetInt64Value()
-    return Signal { subscriber in
-        let center = NotificationCenter.default
-        let observer = center.addObserver(forName: .creatorModeSettingsChanged, object: nil, queue: .main) { notification in
-            if let settings = notification.userInfo?["settings"] as? CreatorSceneSettings, settings.accountId == accountId {
-                subscriber.putNext(settings)
-            }
-        }
-        subscriber.putNext(CreatorModeManager.shared.loadSettings(accountId: accountId))
-        return ActionDisposable {
-            center.removeObserver(observer)
-        }
-    }
-    |> distinctUntilChanged
-}
-
 struct CreatorChatGiftState {
     let gifts: [EngineMessage.Id: StarGift.UniqueGift]
     let sender: EnginePeer?

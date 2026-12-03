@@ -1,4 +1,5 @@
 import Foundation
+import SwiftSignalKit
 
 /// Manages Creator Mode state and operations
 public final class CreatorModeManager {
@@ -21,6 +22,23 @@ public final class CreatorModeManager {
             ?? CreatorSceneSettings(accountId: accountId)
         currentSettings = settings
         return settings
+    }
+
+    public func observeSettings(accountId: Int64) -> Signal<CreatorSceneSettings, NoError> {
+        return Signal { subscriber in
+            let center = NotificationCenter.default
+            let observer = center.addObserver(forName: .creatorModeSettingsChanged, object: nil, queue: .main) { notification in
+                if let settings = notification.userInfo?["settings"] as? CreatorSceneSettings, settings.accountId == accountId {
+                    subscriber.putNext(settings)
+                }
+            }
+            subscriber.putNext(self.loadSettings(accountId: accountId))
+            return ActionDisposable {
+                center.removeObserver(observer)
+            }
+        }
+        |> runOn(.mainQueue())
+        |> distinctUntilChanged
     }
 
     /// Save current settings

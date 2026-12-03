@@ -141,6 +141,7 @@ public enum ChatListItemContent {
         public var messages: [EngineMessage]
         public var peer: EngineRenderedPeer
         public var avatarPeer: EngineRenderedPeer?
+        public var appearancePeer: EnginePeer?
         public var threadInfo: ThreadInfo?
         public var combinedReadState: EnginePeerReadCounters?
         public var isRemovedFromTotalUnreadCount: Bool
@@ -170,6 +171,7 @@ public enum ChatListItemContent {
             messages: [EngineMessage],
             peer: EngineRenderedPeer,
             avatarPeer: EngineRenderedPeer? = nil,
+            appearancePeer: EnginePeer? = nil,
             threadInfo: ThreadInfo?,
             combinedReadState: EnginePeerReadCounters?,
             isRemovedFromTotalUnreadCount: Bool,
@@ -197,6 +199,7 @@ public enum ChatListItemContent {
             self.messages = messages
             self.peer = peer
             self.avatarPeer = avatarPeer
+            self.appearancePeer = appearancePeer
             self.threadInfo = threadInfo
             self.combinedReadState = combinedReadState
             self.isRemovedFromTotalUnreadCount = isRemovedFromTotalUnreadCount
@@ -1616,7 +1619,9 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                         return nil
                     }
                     var result = ""
-                    if item.context.account.peerId == chatMainPeer.id {
+                    if let appearance = peerData.appearancePeer {
+                        result += appearance.displayTitle(strings: item.presentationData.strings, displayOrder: item.presentationData.nameDisplayOrder)
+                    } else if item.context.account.peerId == chatMainPeer.id {
                         result += item.presentationData.strings.DialogList_SavedMessages
                     } else {
                         result += chatMainPeer.displayTitle(strings: item.presentationData.strings, displayOrder: item.presentationData.nameDisplayOrder)
@@ -1975,7 +1980,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
         
         var storyState: ChatListItemContent.StoryState?
         if case let .peer(peerData) = item.content {
-            storyState = peerData.storyState
+            storyState = peerData.appearancePeer == nil ? peerData.storyState : nil
         } else if case let .groupReference(groupReference) = item.content {
             storyState = groupReference.storyState
         }
@@ -2121,7 +2126,9 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
         
         if let peer = peer {
             let avatarPeer: EnginePeer
-            if case let .peer(peerData) = item.content, let avatarMainPeer = peerData.avatarPeer?.chatOrMonoforumMainPeer {
+            if case let .peer(peerData) = item.content, let appearancePeer = peerData.appearancePeer {
+                avatarPeer = appearancePeer
+            } else if case let .peer(peerData) = item.content, let avatarMainPeer = peerData.avatarPeer?.chatOrMonoforumMainPeer {
                 avatarPeer = avatarMainPeer
             } else {
                 avatarPeer = peer
@@ -2655,6 +2662,12 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
             }
             
             let theme = item.presentationData.theme.chatList
+            let appearancePeer: EnginePeer?
+            if case let .peer(peerData) = item.content {
+                appearancePeer = peerData.appearancePeer
+            } else {
+                appearancePeer = nil
+            }
             
             var updatedTheme: PresentationTheme?
             
@@ -3512,7 +3525,10 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
             
             switch contentData {
                 case let .chat(itemPeer, threadInfo, _, _, _, _, _, _, _):
-                    if case let .peer(peerData) = item.content, peerData.isSideListAllThreadsItem {
+                    if let appearance = appearancePeer {
+                        let name = appearance.displayTitle(strings: item.presentationData.strings, displayOrder: item.presentationData.nameDisplayOrder)
+                        titleAttributedString = NSAttributedString(string: name, font: titleFont, textColor: theme.titleColor)
+                    } else if case let .peer(peerData) = item.content, peerData.isSideListAllThreadsItem {
                         titleAttributedString = NSAttributedString(string: item.presentationData.strings.Chat_SideList_AllMessages, font: titleFont, textColor: theme.titleColor)
                     } else if case let .peer(peerData) = item.content, let customMessageListData = peerData.customMessageListData {
                         if customMessageListData.commandPrefix != nil {
@@ -3818,7 +3834,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                     default:
                         break
                     }
-                } else if case let .chat(itemPeer) = contentPeer, let peer = itemPeer.chatOrMonoforumMainPeer {
+                } else if case let .chat(itemPeer) = contentPeer, let peer = appearancePeer ?? itemPeer.chatOrMonoforumMainPeer {
                     if peer.isSubscription {
                         isSubscription = true
                     }
@@ -4157,7 +4173,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                     let displayAsMessage = peerData.displayAsMessage
                 
                     if !displayAsMessage {
-                        if case let .user(peer) = renderedPeer.chatMainPeer, let presence = presence, !isServicePeer(peer) && !peer.flags.contains(.isSupport) && peer.id != item.context.account.peerId {
+                        if case let .user(peer) = appearancePeer ?? renderedPeer.chatMainPeer, let presence = presence, !isServicePeer(peer) && !peer.flags.contains(.isSupport) && peer.id != item.context.account.peerId {
                             let updatedPresence = EnginePeer.Presence(status: presence.status, lastActivity: 0)
                             let timestamp = Int32(CFAbsoluteTimeGetCurrent() + NSTimeIntervalSince1970)
                             let relativeStatus = relativeUserPresenceStatus(updatedPresence, relativeTo: timestamp)
