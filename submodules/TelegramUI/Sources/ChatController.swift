@@ -910,7 +910,15 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         }
         
         let controllerInteraction = ChatControllerInteraction(openMessage: { [weak self] message, params in
-            guard let self, self.isNodeLoaded, let message = self.chatDisplayNode.historyNode.messageInCurrentHistoryView(message.id)?._asMessage() else {
+            guard let self, self.isNodeLoaded else {
+                return false
+            }
+            if let gift = self.chatDisplayNode.historyNode.creatorPreviewGift(in: message) {
+                self.chatDisplayNode.dismissInput()
+                self.push(self.context.sharedContext.makeGiftViewScreen(context: self.context, gift: gift, shareStory: nil, openChatTheme: nil, dismissed: nil))
+                return true
+            }
+            guard let message = self.chatDisplayNode.historyNode.messageInCurrentHistoryView(message.id)?._asMessage() else {
                 return false
             }
             

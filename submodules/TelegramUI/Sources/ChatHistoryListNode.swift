@@ -1959,13 +1959,32 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
                 return historyViewUpdateValue
             }
         }
+
+        typealias HistoryUpdate = (ChatHistoryViewUpdate, Int, ChatHistoryLocationInput?, ClosedRange<Int32>?, Set<MessageId>)
+        let historyWithCreatorGifts: Signal<(HistoryUpdate, CreatorChatGiftState), NoError>
+        if case .default = source, case let .peer(chatId) = chatLocation,
+           chatId.namespace == Namespaces.Peer.CloudUser, chatId != context.account.peerId,
+           mode == .bubbles, tag == nil, subject == nil {
+            let resolver = CreatorChatGiftResolver(context: context)
+            historyWithCreatorGifts = combineLatest(historyViewUpdate, resolver.settings())
+            |> deliverOnMainQueue
+            |> mapToSignal { update, settings -> Signal<(HistoryUpdate, CreatorChatGiftState), NoError> in
+                guard case let .HistoryView(view, _, _, _, _, _, _) = update.0 else {
+                    return .single((update, .empty))
+                }
+                return resolver.resolve(view: view, chatId: chatId, settings: settings)
+                |> map { (update, $0) }
+            }
+        } else {
+            historyWithCreatorGifts = historyViewUpdate |> map { ($0, .empty) }
+        }
                 
         let startTime = CFAbsoluteTimeGetCurrent()
         var measure_isFirstTime = true
         let messageViewQueue = Queue.mainQueue()
         let historyViewTransitionDisposable = (combineLatest(queue: messageViewQueue,
             self.context.sharedContext.accountManager.sharedData(keys: [ApplicationSpecificSharedDataKeys.translationSettings]) |> take(1), // MARK: Swiftgram
-            historyViewUpdate |> debug_measureTimeToFirstEvent(label: "chatHistoryNode_historyViewUpdate"),
+            historyWithCreatorGifts |> debug_measureTimeToFirstEvent(label: "chatHistoryNode_historyViewUpdate"),
             self.chatPresentationDataPromise.get() |> debug_measureTimeToFirstEvent(label: "chatHistoryNode_chatPresentationData"),
             selectedMessages |> debug_measureTimeToFirstEvent(label: "chatHistoryNode_selectedMessages"),
             updatingMedia |> debug_measureTimeToFirstEvent(label: "chatHistoryNode_updatingMedia"),
@@ -1991,7 +2010,8 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
             chatThemes |> debug_measureTimeToFirstEvent(label: "chatHistoryNode_chatThemes"),
             deviceContactsNumbers |> debug_measureTimeToFirstEvent(label: "chatHistoryNode_deviceContactsNumbers"),
             contentSettings |> debug_measureTimeToFirstEvent(label: "chatHistoryNode_contentSettings")
-        ) |> debug_measureTimeToFirstEvent(label: "chatHistoryNode_firstChatHistoryTransition")).startStrict(next: { [weak self] sharedData, /* MARK: Swiftgram */ update, chatPresentationData, selectedMessages, updatingMedia, networkType, preferredStoryHighQuality, animatedEmojiAndGiftStickers, additionalAnimatedEmojiStickers, customChannelDiscussionReadState, customThreadOutgoingReadState, availableReactions, availableMessageEffects, savedMessageTags, defaultReaction, accountPeer, accountCountry, suggestAudioTranscription, promises, topicAuthorId, translationState, maxReadStoryId, recommendedChannels, audioTranscriptionTrial, chatThemes, deviceContactsNumbers, contentSettings in
+        ) |> debug_measureTimeToFirstEvent(label: "chatHistoryNode_firstChatHistoryTransition")).startStrict(next: { [weak self] sharedData, /* MARK: Swiftgram */ creatorHistory, chatPresentationData, selectedMessages, updatingMedia, networkType, preferredStoryHighQuality, animatedEmojiAndGiftStickers, additionalAnimatedEmojiStickers, customChannelDiscussionReadState, customThreadOutgoingReadState, availableReactions, availableMessageEffects, savedMessageTags, defaultReaction, accountPeer, accountCountry, suggestAudioTranscription, promises, topicAuthorId, translationState, maxReadStoryId, recommendedChannels, audioTranscriptionTrial, chatThemes, deviceContactsNumbers, contentSettings in
+            let (update, creatorGifts) = creatorHistory
             let (animatedEmojiStickers, premiumGiftStickers, tonGiftStickers) = animatedEmojiAndGiftStickers
             let (historyAppearsCleared, pendingUnpinnedAllMessages, pendingRemovedMessages, currentlyPlayingMessageIdAndType, scrollToMessageId, chatHasBots, allAdMessages) = promises
             
@@ -2285,7 +2305,7 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
                 }
                                 
                 let previousChatHistoryEntriesForViewState = chatHistoryEntriesForViewState.with({ $0 })
-                let (filteredEntries, updatedChatHistoryEntriesForViewState) = chatHistoryEntriesForView(
+                let (entries, updatedChatHistoryEntriesForViewState) = chatHistoryEntriesForView(
                     currentState: previousChatHistoryEntriesForViewState,
                     context: context,
                     location: chatLocation,
@@ -2314,6 +2334,7 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
                     isMusicPlaylist: isMusicPlaylist,
                     pinToTopStableId: pinToTopStableId
                 )
+                let filteredEntries = creatorGifts.gifts.isEmpty ? entries : entries.map(creatorGifts.render)
                 let lastHeaderId = filteredEntries.last.flatMap { listMessageDateHeaderId(timestamp: $0.index.timestamp) } ?? 0
                 let processedView = ChatHistoryView(originalView: view, filteredEntries: filteredEntries, associatedData: associatedData, lastHeaderId: lastHeaderId, id: id, locationInput: update.2, ignoreMessagesInTimestampRange: update.3, ignoreMessageIds: update.4)
                 let previousValueAndVersion = previousView.swap((processedView, update.1, selectedMessages, allAdMessages.version))
@@ -4057,6 +4078,9 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
             for entry in historyView.filteredEntries {
                 if case let .MessageEntry(message, _, _, _, _, _) = entry {
                     if message.id == id {
+                        if let original = self.originalCreatorCommand(for: message) {
+                            return EngineMessage(original)
+                        }
                         return EngineMessage(message)
                     }
                 } else if case let .MessageGroupEntry(_, messages, _) = entry {
@@ -4069,6 +4093,24 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
             }
         }
         return nil
+    }
+
+    private func originalCreatorCommand(for message: Message) -> Message? {
+        guard !message.media.isEmpty, CreatorGiftCommand.isGiftCommand(message.text),
+              let original = self.historyView?.originalView.entries.first(where: { $0.message.id == message.id })?.message,
+              original.media.isEmpty, original.text == message.text else {
+            return nil
+        }
+        return original
+    }
+
+    func creatorPreviewGift(in message: Message) -> StarGift.UniqueGift? {
+        guard self.originalCreatorCommand(for: message) != nil,
+              let action = message.media.first as? TelegramMediaAction,
+              case let .starGiftUnique(.unique(gift), _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) = action.action else {
+            return nil
+        }
+        return gift
     }
     
     public func messageGroupInCurrentHistoryView(_ id: MessageId) -> [Message]? {

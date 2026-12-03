@@ -9,6 +9,10 @@ public struct CreatorGiftCommand: Equatable {
     /// Gift number within the collection
     public let giftNumber: Int64
 
+    public var telegramSlug: String {
+        return "\(self.collectionSlug.replacingOccurrences(of: "-", with: ""))-\(self.giftNumber)"
+    }
+
     public init(collectionSlug: String, giftNumber: Int64) {
         self.collectionSlug = collectionSlug
         self.giftNumber = giftNumber
@@ -26,29 +30,29 @@ public struct CreatorGiftCommand: Equatable {
             return nil
         }
 
-        let fields: [Substring]
+        let collection: Substring
+        let serial: Substring
         if parts.count == 2 {
-            // Format: "gift plushpepe-1337"
-            fields = parts[1].split(separator: "-", omittingEmptySubsequences: false)
+            guard let separator = parts[1].lastIndex(of: "-") else {
+                return nil
+            }
+            collection = parts[1][..<separator]
+            serial = parts[1][parts[1].index(after: separator)...]
         } else {
-            // Format: "gift plushpepe 1337"
-            fields = [parts[1], parts[2]]
+            collection = parts[1]
+            serial = parts[2]
         }
 
-        guard fields.count == 2 else {
+        let slug = collection.lowercased()
+        let words = slug.split(separator: "-", omittingEmptySubsequences: false)
+        guard !words.isEmpty, words.allSatisfy({ word in
+            !word.isEmpty && word.utf8.allSatisfy { (97 ... 122).contains($0) || (48 ... 57).contains($0) }
+        }) else {
             return nil
         }
 
-        let slug = String(fields[0]).lowercased()
-
-        // Validate slug: non-empty, alphanumeric only
-        guard !slug.isEmpty,
-              slug.unicodeScalars.allSatisfy({ CharacterSet.alphanumerics.contains($0) }) else {
-            return nil
-        }
-
-        // Validate number: must be positive integer
-        guard let number = Int64(fields[1]), number > 0 else {
+        guard serial.utf8.allSatisfy({ (48 ... 57).contains($0) }),
+              let number = Int64(serial), (1 ... Int64(Int32.max)).contains(number) else {
             return nil
         }
 
@@ -70,12 +74,15 @@ extension CreatorGiftCommand {
         assert(parse("gift plushpepe-1337") == CreatorGiftCommand(collectionSlug: "plushpepe", giftNumber: 1337))
         assert(parse("GIFT PLUSHPEPE 1337") == CreatorGiftCommand(collectionSlug: "plushpepe", giftNumber: 1337))
         assert(parse("  gift   plushpepe   1337  ") == CreatorGiftCommand(collectionSlug: "plushpepe", giftNumber: 1337))
+        assert(parse("gift low-rider 777")?.telegramSlug == "lowrider-777")
+        assert(parse("gift low-rider-777")?.telegramSlug == "lowrider-777")
 
         // Invalid formats
         assert(parse("gift") == nil)
         assert(parse("gift plushpepe") == nil)
         assert(parse("send gift plushpepe 1337") == nil)
-        assert(parse("gift plush-pepe 1337") == nil)  // hyphen in slug not allowed in space-separated format
+        assert(parse("gift plush--pepe 1337") == nil)
+        assert(parse("gift low-rider 777 extra") == nil)
         assert(parse("gift plushpepe 0") == nil)  // zero not allowed
         assert(parse("gift plushpepe -1") == nil)  // negative not allowed
         assert(parse("gift plushpepe abc") == nil)  // non-numeric
