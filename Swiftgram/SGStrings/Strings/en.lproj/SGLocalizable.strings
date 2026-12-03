@@ -119,6 +119,20 @@
 "Auth.QrLogin" = "Log in with QR code";
 "Auth.QrLoginInstructions" = "On your phone, open Telegram → Settings → Devices → Link Desktop Device and scan this code.";
 
+"CreatorMode.Title" = "Creator Mode";
+"CreatorMode.Settings" = "Creator Mode Settings";
+"CreatorMode.SettingsHelp" = "Stage chats and gifts for screen recordings.";
+"CreatorMode.Enable" = "Enable Creator Mode";
+"CreatorMode.Focus" = "Focus Mode";
+"CreatorMode.Accounts" = "Accounts";
+"CreatorMode.Sender" = "Sender account";
+"CreatorMode.Profile" = "Profile to copy";
+"CreatorMode.SelectSender" = "Select sender account";
+"CreatorMode.SelectProfile" = "Select profile to copy";
+"CreatorMode.AccountsHelp" = "Use the sender account to send messages and gift commands. The copied profile’s name appears on gift cards from that sender.";
+"CreatorMode.Commands" = "Gift Commands";
+"CreatorMode.CommandExamples" = "gift low-rider 777 or gift low-rider-777";
+
 "Settings.SmallReactions" = "Small Reactions";
 "Settings.HideReactions" = "Hide Reactions";
 

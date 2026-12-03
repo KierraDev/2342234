@@ -112,6 +112,20 @@
 "Auth.QrLogin" = "Войти по QR-коду";
 "Auth.QrLoginInstructions" = "На телефоне откройте Telegram → Настройки → Устройства → Подключить устройство и отсканируйте код.";
 
+"CreatorMode.Title" = "Режим съёмки";
+"CreatorMode.Settings" = "Настройки режима съёмки";
+"CreatorMode.SettingsHelp" = "Постановочные чаты и подарки для записи экрана.";
+"CreatorMode.Enable" = "Включить режим съёмки";
+"CreatorMode.Focus" = "Режим фокуса";
+"CreatorMode.Accounts" = "Аккаунты";
+"CreatorMode.Sender" = "Аккаунт отправителя";
+"CreatorMode.Profile" = "Профиль для копирования";
+"CreatorMode.SelectSender" = "Выбрать отправителя";
+"CreatorMode.SelectProfile" = "Выбрать профиль";
+"CreatorMode.AccountsHelp" = "С аккаунта отправителя пишут сообщения и отправляют команды подарков. Имя скопированного профиля отображается на карточках подарков от отправителя.";
+"CreatorMode.Commands" = "Команды подарков";
+"CreatorMode.CommandExamples" = "gift low-rider 777 или gift low-rider-777";
+
 "Settings.SmallReactions" = "Маленькие реакции";
 "Settings.HideReactions" = "Скрыть реакции";
 

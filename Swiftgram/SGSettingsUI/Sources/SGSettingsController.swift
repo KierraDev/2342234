@@ -173,9 +173,9 @@ private func SGControllerEntries(presentationData: PresentationData, callListSet
     }
 
     // Creator Mode section
-    entries.append(.header(id: id.count, section: .creatorMode, text: "Creator Mode", badge: nil))
-    entries.append(.disclosure(id: id.count, section: .creatorMode, link: .creatorModeSettings, text: "Creator Mode Settings"))
-    entries.append(.notice(id: id.count, section: .creatorMode, text: "Local staging mode for video recording scenarios"))
+    entries.append(.header(id: id.count, section: .creatorMode, text: i18n("CreatorMode.Title", lang), badge: nil))
+    entries.append(.disclosure(id: id.count, section: .creatorMode, link: .creatorModeSettings, text: i18n("CreatorMode.Settings", lang)))
+    entries.append(.notice(id: id.count, section: .creatorMode, text: i18n("CreatorMode.SettingsHelp", lang)))
 
     entries.append(.header(id: id.count, section: .tabs, text: i18n("Settings.Tabs.Header", lang), badge: nil))
     entries.append(.toggle(id: id.count, section: .tabs, settingName: .hideTabBar, value: SGSimpleSettings.shared.hideTabBar, text: i18n("Settings.Tabs.HideTabBar", lang), enabled: true))
