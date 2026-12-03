@@ -117,12 +117,13 @@
 "CreatorMode.SettingsHelp" = "Постановочные чаты и подарки для записи экрана.";
 "CreatorMode.Enable" = "Включить режим съёмки";
 "CreatorMode.Focus" = "Режим фокуса";
-"CreatorMode.Accounts" = "Аккаунты";
+"CreatorMode.EnableFocus" = "Включить режим фокуса";
 "CreatorMode.Sender" = "Аккаунт отправителя";
 "CreatorMode.Profile" = "Профиль для копирования";
-"CreatorMode.SelectSender" = "Выбрать отправителя";
+"CreatorMode.SelectGiftChat" = "Выбрать чат для подарков";
 "CreatorMode.SelectProfile" = "Выбрать профиль";
-"CreatorMode.AccountsHelp" = "С аккаунта отправителя пишут сообщения и отправляют команды подарков. Имя скопированного профиля отображается на карточках подарков от отправителя.";
+"CreatorMode.SenderHelp" = "Выберите чат, в котором отправитель будет писать сообщения и команды подарков.";
+"CreatorMode.ProfileHelp" = "Имя этого профиля отображается на карточках подарков от отправителя.";
 "CreatorMode.Commands" = "Команды подарков";
 "CreatorMode.CommandExamples" = "gift low-rider 777 или gift low-rider-777";
 

@@ -11,6 +11,7 @@ import TelegramPresentationData
 
 private enum CreatorModeSection: Int32, SGItemListSection {
     case mode
+    case focus
     case configuration
     case commands
 }
@@ -66,7 +67,7 @@ public func creatorModeSettingsController(context: AccountContext) -> ViewContro
             filter: filter,
             hasContactSelector: !isTargetChat,
             hasGlobalSearch: !isTargetChat,
-            title: i18n(isTargetChat ? "CreatorMode.SelectSender" : "CreatorMode.SelectProfile", language)
+            title: i18n(isTargetChat ? "CreatorMode.SelectGiftChat" : "CreatorMode.SelectProfile", language)
         ))
         selector.peerSelected = { [weak selector] peer, _ in
             guard case let .user(user) = peer, user.botInfo == nil,
@@ -107,20 +108,21 @@ public func creatorModeSettingsController(context: AccountContext) -> ViewContro
         let title = i18n("CreatorMode.Title", language)
         var entries: [CreatorModeEntry] = [
             .toggle(id: 1, section: .mode, settingName: .enabled, value: settings.enabled, text: i18n("CreatorMode.Enable", language), enabled: true),
-            .toggle(id: 2, section: .mode, settingName: .focus, value: settings.focusModeEnabled, text: i18n("CreatorMode.Focus", language), enabled: settings.enabled)
+            .header(id: 2, section: .focus, text: i18n("CreatorMode.Focus", language), badge: nil),
+            .toggle(id: 3, section: .focus, settingName: .focus, value: settings.focusModeEnabled, text: i18n("CreatorMode.EnableFocus", language), enabled: settings.enabled)
         ]
         if settings.enabled {
             let chatName = chat?.displayTitle(strings: presentationData.strings, displayOrder: presentationData.nameDisplayOrder)
             let profileName = profile?.displayTitle(strings: presentationData.strings, displayOrder: presentationData.nameDisplayOrder)
             let senderLabel = i18n("CreatorMode.Sender", language)
             let profileLabel = i18n("CreatorMode.Profile", language)
-            entries.append(.header(id: 3, section: .configuration, text: i18n("CreatorMode.Accounts", language), badge: nil))
-            entries.append(.disclosure(id: 4, section: .configuration, link: .targetChat, text: chatName.map { "\(senderLabel) · \($0)" } ?? senderLabel))
-            entries.append(.disclosure(id: 5, section: .configuration, link: .appearanceProfile, text: profileName.map { "\(profileLabel) · \($0)" } ?? profileLabel))
-            entries.append(.notice(id: 6, section: .configuration, text: i18n("CreatorMode.AccountsHelp", language)))
+            entries.append(.disclosure(id: 4, section: .focus, link: .targetChat, text: chatName.map { "\(senderLabel) · \($0)" } ?? senderLabel))
+            entries.append(.notice(id: 5, section: .focus, text: i18n("CreatorMode.SenderHelp", language)))
+            entries.append(.disclosure(id: 6, section: .configuration, link: .appearanceProfile, text: profileName.map { "\(profileLabel) · \($0)" } ?? profileLabel))
+            entries.append(.notice(id: 7, section: .configuration, text: i18n("CreatorMode.ProfileHelp", language)))
         }
-        entries.append(.header(id: 7, section: .commands, text: i18n("CreatorMode.Commands", language), badge: nil))
-        entries.append(.notice(id: 8, section: .commands, text: i18n("CreatorMode.CommandExamples", language)))
+        entries.append(.header(id: 8, section: .commands, text: i18n("CreatorMode.Commands", language), badge: nil))
+        entries.append(.notice(id: 9, section: .commands, text: i18n("CreatorMode.CommandExamples", language)))
 
         let controllerState = ItemListControllerState(
             presentationData: listPresentationData,
