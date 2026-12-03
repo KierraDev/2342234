@@ -1,13 +1,12 @@
 import AccountContext
 import ChatHistoryEntry
 import Foundation
-import Postbox
 import SGSimpleSettings
 import SwiftSignalKit
 import TelegramCore
 
 struct CreatorChatGiftState {
-    let gifts: [MessageId: StarGift.UniqueGift]
+    let gifts: [EngineMessage.Id: StarGift.UniqueGift]
     let sender: EnginePeer?
 
     static var empty: CreatorChatGiftState {
@@ -61,13 +60,13 @@ final class CreatorChatGiftResolver {
         |> distinctUntilChanged
     }
 
-    func resolve(view: MessageHistoryView, chatId: PeerId, settings: CreatorSceneSettings) -> Signal<CreatorChatGiftState, NoError> {
+    func resolve(view: EngineRawMessageHistoryView, chatId: EnginePeer.Id, settings: CreatorSceneSettings) -> Signal<CreatorChatGiftState, NoError> {
         guard settings.isActive, settings.targetChatPeerId == chatId.id._internalGetInt64Value(),
               let appearanceId = settings.appearanceProfilePeerId else {
             return .single(.empty)
         }
 
-        var commandsBySlug: [String: (command: CreatorGiftCommand, ids: [MessageId])] = [:]
+        var commandsBySlug: [String: (command: CreatorGiftCommand, ids: [EngineMessage.Id])] = [:]
         for entry in view.entries {
             let message = entry.message
             if message.flags.contains(.Incoming), message.author?.id == chatId,
@@ -80,7 +79,7 @@ final class CreatorChatGiftResolver {
             return .single(.empty)
         }
 
-        let senderId = PeerId(namespace: Namespaces.Peer.CloudUser, id: ._internalFromInt64Value(appearanceId))
+        let senderId = EnginePeer.Id(namespace: Namespaces.Peer.CloudUser, id: ._internalFromInt64Value(appearanceId))
         let sender = self.context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: senderId))
         let gifts = commandsBySlug.values.map { item in
             self.lookup(item.command)
@@ -88,7 +87,7 @@ final class CreatorChatGiftResolver {
         }
         return combineLatest(sender, combineLatest(gifts))
         |> map { sender, resolved in
-            var gifts: [MessageId: StarGift.UniqueGift] = [:]
+            var gifts: [EngineMessage.Id: StarGift.UniqueGift] = [:]
             for (ids, gift) in resolved {
                 if let gift {
                     for id in ids {
