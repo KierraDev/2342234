@@ -130,7 +130,7 @@
 "CreatorMode.SelectGiftChat" = "Select gift chat";
 "CreatorMode.SelectProfile" = "Select profile to copy";
 "CreatorMode.SenderHelp" = "Choose the chat where the sender will send messages and gift commands.";
-"CreatorMode.ProfileHelp" = "This profile’s name appears on gift cards from the sender.";
+"CreatorMode.ProfileHelp" = "This profile is shown in the sender’s chat header, profile screen, and gift cards.";
 "CreatorMode.Commands" = "Gift Commands";
 "CreatorMode.CommandExamples" = "gift low-rider 777 or gift low-rider-777";
 

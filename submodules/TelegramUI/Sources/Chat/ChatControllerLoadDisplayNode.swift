@@ -180,6 +180,7 @@ extension ChatControllerImpl {
                 
                 self.contentData = contentData
                 self.pendingContentData = nil
+                self.observeCreatorAppearance(in: chatLocation)
                 
                 self.contentDataUpdated(synchronous: true, forceAnimationTransition: forceAnimationTransition, previousState: contentData.state)
                 
@@ -234,7 +235,11 @@ extension ChatControllerImpl {
         }
         self.navigationBar?.userInfo = contentData.state.navigationUserInfo
         
-        if let infoAvatar = contentData.state.infoAvatar {
+        if let appearance = self.creatorChatAppearance, case let .peer(_, _, _, accessibilityLabel)? = contentData.state.infoAvatar {
+            self.avatarNode?.setPeer(context: self.context, theme: self.presentationData.theme, peer: appearance.peer, overrideImage: nil, synchronousLoad: synchronous)
+            self.avatarNode?.contextActionIsEnabled = false
+            self.chatInfoNavigationButton?.buttonItem.accessibilityLabel = accessibilityLabel
+        } else if let infoAvatar = contentData.state.infoAvatar {
             switch infoAvatar {
             case let .peer(peer, imageOverride, contextActionIsEnabled, accessibilityLabel):
                 (self.chatInfoNavigationButton?.buttonItem.customDisplayNode as? ChatAvatarNavigationNode)?.setPeer(context: self.context, theme: self.presentationData.theme, peer: peer, overrideImage: imageOverride, synchronousLoad: synchronous)
@@ -250,7 +255,8 @@ extension ChatControllerImpl {
         }
         
         if let avatarNode = self.avatarNode {
-            avatarNode.avatarNode.setStoryStats(storyStats: contentData.state.storyStats.flatMap { storyStats -> AvatarNode.StoryStats? in
+            let storyStats = self.creatorChatAppearance == nil ? contentData.state.storyStats : nil
+            avatarNode.avatarNode.setStoryStats(storyStats: storyStats.flatMap { storyStats -> AvatarNode.StoryStats? in
                 if storyStats.totalCount == 0 {
                     return nil
                 }
@@ -271,7 +277,7 @@ extension ChatControllerImpl {
         }
         
         self.chatDisplayNode.overlayTitle = contentData.overlayTitle
-        self.chatDisplayNode.overlayTitleContent = contentData.state.chatTitleContent
+        self.chatDisplayNode.overlayTitleContent = contentData.state.chatTitleContent.map(self.creatorDisplayTitle)
         
         self.chatDisplayNode.historyNode.nextChannelToRead = contentData.state.nextChannelToRead.flatMap { nextChannelToRead -> (peer: EnginePeer, threadData: (id: Int64, data: MessageHistoryThreadData)?, unreadCount: Int, location: TelegramEngine.NextUnreadChannelLocation)? in
             return (

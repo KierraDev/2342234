@@ -399,6 +399,19 @@ extension ChatControllerImpl {
                 guard let self else {
                     return
                 }
+                if let appearance = self.creatorChatAppearance, !self.presentationInterfaceState.isNotAccessible,
+                   let controller = self.context.sharedContext.makePeerInfoController(
+                       context: self.context, updatedPresentationData: self.updatedPresentationData,
+                       peer: appearance.peer, mode: .generic, avatarInitiallyExpanded: false,
+                       fromChat: true, requestsContext: nil
+                   ) {
+                    if fromHeader {
+                        self.expansionProfileToPush = controller
+                    }
+                    self.effectiveNavigationController?.pushViewController(controller)
+                    let _ = self.dismissPreviewing?(false)
+                    return
+                }
                 guard let contentData = self.contentData else {
                     return
                 }

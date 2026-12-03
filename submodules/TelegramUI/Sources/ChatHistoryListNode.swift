@@ -1966,7 +1966,7 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
            chatId.namespace == Namespaces.Peer.CloudUser, chatId != context.account.peerId,
            mode == .bubbles, tag == nil, subject == nil {
             let resolver = CreatorChatGiftResolver(context: context)
-            historyWithCreatorGifts = combineLatest(historyViewUpdate, resolver.settings())
+            historyWithCreatorGifts = combineLatest(historyViewUpdate, creatorModeSceneSettings(context: context))
             |> deliverOnMainQueue
             |> mapToSignal { update, settings -> Signal<(HistoryUpdate, CreatorChatGiftState), NoError> in
                 guard case let .HistoryView(view, _, _, _, _, _, _) = update.0 else {

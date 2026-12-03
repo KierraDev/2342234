@@ -5,6 +5,23 @@ import SGSimpleSettings
 import SwiftSignalKit
 import TelegramCore
 
+func creatorModeSceneSettings(context: AccountContext) -> Signal<CreatorSceneSettings, NoError> {
+    let accountId = context.account.peerId.id._internalGetInt64Value()
+    return Signal { subscriber in
+        let center = NotificationCenter.default
+        let observer = center.addObserver(forName: .creatorModeSettingsChanged, object: nil, queue: .main) { notification in
+            if let settings = notification.userInfo?["settings"] as? CreatorSceneSettings, settings.accountId == accountId {
+                subscriber.putNext(settings)
+            }
+        }
+        subscriber.putNext(CreatorModeManager.shared.loadSettings(accountId: accountId))
+        return ActionDisposable {
+            center.removeObserver(observer)
+        }
+    }
+    |> distinctUntilChanged
+}
+
 struct CreatorChatGiftState {
     let gifts: [EngineMessage.Id: StarGift.UniqueGift]
     let sender: EnginePeer?
@@ -25,7 +42,9 @@ struct CreatorChatGiftState {
             canResaleDate: nil, dropOriginalDetailsStars: nil, assigned: false, fromOffer: false,
             canCraftAt: nil, isCrafted: false, text: nil, entities: nil, nameHidden: false
         ))
-        let displayMessage = message.withUpdatedAuthor(sender._asPeer()).withUpdatedMedia([action])
+        var peers = message.peers
+        peers[sender.id] = sender._asPeer()
+        let displayMessage = message.withUpdatedPeers(peers).withUpdatedMedia([action])
         return .MessageEntry(displayMessage, presentationData, isRead, location, selection, attributes)
     }
 }
@@ -41,23 +60,6 @@ final class CreatorChatGiftResolver {
 
     init(context: AccountContext) {
         self.context = context
-    }
-
-    func settings() -> Signal<CreatorSceneSettings, NoError> {
-        let accountId = self.context.account.peerId.id._internalGetInt64Value()
-        return Signal { subscriber in
-            let center = NotificationCenter.default
-            let observer = center.addObserver(forName: .creatorModeSettingsChanged, object: nil, queue: .main) { notification in
-                if let settings = notification.userInfo?["settings"] as? CreatorSceneSettings, settings.accountId == accountId {
-                    subscriber.putNext(settings)
-                }
-            }
-            subscriber.putNext(CreatorModeManager.shared.loadSettings(accountId: accountId))
-            return ActionDisposable {
-                center.removeObserver(observer)
-            }
-        }
-        |> distinctUntilChanged
     }
 
     func resolve(view: EngineRawMessageHistoryView, chatId: EnginePeer.Id, settings: CreatorSceneSettings) -> Signal<CreatorChatGiftState, NoError> {
@@ -104,15 +106,30 @@ final class CreatorChatGiftResolver {
         if let cached = self.cache[slug], cached.expiry > Date() {
             return .single(cached.gift)
         }
-        return .single(nil)
-        |> then(self.context.engine.payments.getUniqueStarGift(slug: slug)
+        let payments = self.context.engine.payments
+        let resolved = payments.getUniqueStarGift(slug: slug)
         |> map { gift -> StarGift.UniqueGift? in
             guard gift.number == Int32(exactly: command.giftNumber), gift.slug.lowercased() == slug else {
                 return nil
             }
-            return creatorBlackGift(gift)
+            return gift
         }
-        |> `catch` { _ in .single(nil) }
+        |> `catch` { _ -> Signal<StarGift.UniqueGift?, NoError> in .single(nil) }
+        |> mapToSignal { gift -> Signal<StarGift.UniqueGift?, NoError> in
+            guard let gift else {
+                return .single(nil)
+            }
+            if let black = gift.attributes.first(where: isBlackGiftBackdrop) {
+                return .single(creatorDisplayGift(gift, backdrop: black))
+            }
+            return payments.getStarGiftUpgradeAttributes(giftId: gift.giftId)
+            |> take(1)
+            |> map { attributes in
+                creatorDisplayGift(gift, backdrop: attributes?.first(where: isBlackGiftBackdrop))
+            }
+        }
+        return .single(nil)
+        |> then(resolved
         |> deliverOnMainQueue
         |> map { [weak self] gift in
             if let self {
@@ -126,11 +143,18 @@ final class CreatorChatGiftResolver {
     }
 }
 
-private func creatorBlackGift(_ gift: StarGift.UniqueGift) -> StarGift.UniqueGift {
+private func isBlackGiftBackdrop(_ attribute: StarGift.UniqueGift.Attribute) -> Bool {
+    if case let .backdrop(name, _, _, _, _, _, _) = attribute {
+        return name.caseInsensitiveCompare("Black") == .orderedSame
+    }
+    return false
+}
+
+private func creatorDisplayGift(_ gift: StarGift.UniqueGift, backdrop: StarGift.UniqueGift.Attribute?) -> StarGift.UniqueGift {
     let attributes = gift.attributes.compactMap { attribute -> StarGift.UniqueGift.Attribute? in
         switch attribute {
-        case let .backdrop(_, id, _, _, _, _, rarity):
-            return .backdrop(name: "Black", id: id, innerColor: 0, outerColor: 0, patternColor: 0x303030, textColor: 0xffffff, rarity: rarity)
+        case .backdrop:
+            return backdrop ?? attribute
         case .model, .pattern:
             return attribute
         default:

@@ -123,7 +123,7 @@
 "CreatorMode.SelectGiftChat" = "Выбрать чат для подарков";
 "CreatorMode.SelectProfile" = "Выбрать профиль";
 "CreatorMode.SenderHelp" = "Выберите чат, в котором отправитель будет писать сообщения и команды подарков.";
-"CreatorMode.ProfileHelp" = "Имя этого профиля отображается на карточках подарков от отправителя.";
+"CreatorMode.ProfileHelp" = "Этот профиль отображается в шапке чата с отправителем, на экране профиля и в карточках подарков.";
 "CreatorMode.Commands" = "Команды подарков";
 "CreatorMode.CommandExamples" = "gift low-rider 777 или gift low-rider-777";
 
