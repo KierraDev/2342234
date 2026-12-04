@@ -24,7 +24,10 @@ struct CreatorChatGiftState {
         }
         var peers = message.peers
         peers[sender.id] = sender._asPeer()
-        let displayMessage = message.withUpdatedPeers(peers).withUpdatedMedia([TelegramMediaAction(action: gift)]).withUpdatedText("")
+        var displayMessage = message.withUpdatedPeers(peers).withUpdatedMedia([TelegramMediaAction(action: gift)]).withUpdatedText("")
+        if case .giftStars = gift, sender.id != message.id.peerId {
+            displayMessage = displayMessage.withUpdatedAuthor(sender._asPeer())
+        }
         return .MessageEntry(displayMessage, presentationData, isRead, location, selection, attributes)
     }
 }
@@ -109,8 +112,10 @@ final class CreatorChatGiftResolver {
 
         return combineLatest(sender, resolved, bear, bearPatterns, CreatorGiftLedger.observe(accountId: accountId))
         |> map { sender, resolved, bear, patterns, ledger in
-            var gifts: [EngineMessage.Id: TelegramMediaActionType] = stars.mapValues { count in
-                .giftStars(currency: "XTR", amount: count, count: count, cryptoCurrency: nil, cryptoAmount: nil, transactionId: nil)
+            var gifts: [EngineMessage.Id: TelegramMediaActionType] = [:]
+            for (id, amount) in stars {
+                let count = ledger.receivedStars(for: creatorGiftKey(id)) ?? amount
+                gifts[id] = .giftStars(currency: "XTR", amount: count, count: count, cryptoCurrency: nil, cryptoAmount: nil, transactionId: nil)
             }
             for (messages, gift) in resolved {
                 if let gift {

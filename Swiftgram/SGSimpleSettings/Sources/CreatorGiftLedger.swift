@@ -12,6 +12,10 @@ public struct CreatorGiftLedger: Codable, Equatable {
         }
     }
 
+    public func receivedStars(for id: String) -> Int64? {
+        return self.receivedStars[id]
+    }
+
     private static let changed = Notification.Name("CreatorGiftLedgerChanged")
 
     public static func observe(accountId: Int64) -> Signal<CreatorGiftLedger, NoError> {

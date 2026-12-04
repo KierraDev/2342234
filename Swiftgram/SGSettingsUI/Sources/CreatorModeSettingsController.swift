@@ -14,8 +14,8 @@ private enum CreatorModeSection: Int32, SGItemListSection {
     case mode
     case focus
     case configuration
-    case stars
     case commands
+    case stars
 }
 
 private enum CreatorModeToggle: Hashable {
@@ -27,6 +27,7 @@ private enum CreatorModeLink: Hashable {
     case targetChat
     case appearanceProfile
     case addStars
+    case starsBalance
 }
 
 private typealias CreatorModeEntry = SGItemListUIEntry<CreatorModeSection, CreatorModeToggle, AnyHashable, AnyHashable, CreatorModeLink, AnyHashable>
@@ -60,6 +61,12 @@ public func creatorModeSettingsController(context: AccountContext) -> ViewContro
             }
         }
     }, openDisclosureLink: { link in
+        if link == .starsBalance {
+            if let starsContext = context.starsContext {
+                pushController?(context.sharedContext.makeStarsTransactionsScreen(context: context, starsContext: starsContext))
+            }
+            return
+        }
         if link == .addStars {
             presentAmount?()
             return
@@ -128,11 +135,18 @@ public func creatorModeSettingsController(context: AccountContext) -> ViewContro
             entries.append(.notice(id: 5, section: .focus, text: i18n("CreatorMode.SenderHelp", language)))
             entries.append(.disclosure(id: 6, section: .configuration, link: .appearanceProfile, text: profileName.map { "\(profileLabel) · \($0)" } ?? profileLabel))
             entries.append(.notice(id: 7, section: .configuration, text: i18n("CreatorMode.ProfileHelp", language)))
-            entries.append(.header(id: 10, section: .stars, text: "\(i18n("CreatorMode.StarsBalance", language)) · \(ledger.balance) ⭐", badge: nil))
-            entries.append(.disclosure(id: 11, section: .stars, link: .addStars, text: i18n("CreatorMode.AddStars", language)))
         }
         entries.append(.header(id: 8, section: .commands, text: i18n("CreatorMode.Commands", language), badge: nil))
         entries.append(.notice(id: 9, section: .commands, text: i18n("CreatorMode.CommandExamples", language)))
+        if settings.enabled {
+            let balanceTitle = "\(i18n("CreatorMode.StarsBalance", language)) · \(ledger.balance) ⭐"
+            if context.starsContext != nil {
+                entries.append(.disclosure(id: 10, section: .stars, link: .starsBalance, text: balanceTitle))
+            } else {
+                entries.append(.header(id: 10, section: .stars, text: balanceTitle, badge: nil))
+            }
+            entries.append(.disclosure(id: 11, section: .stars, link: .addStars, text: i18n("CreatorMode.AddStars", language)))
+        }
 
         let controllerState = ItemListControllerState(
             presentationData: listPresentationData,

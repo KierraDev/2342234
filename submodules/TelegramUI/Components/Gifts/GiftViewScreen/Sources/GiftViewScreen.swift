@@ -3727,7 +3727,11 @@ private final class GiftViewSheetContent: CombinedComponent {
                 let title: String
                 let uniqueText: String
                 let tradableText: String
-                if !incoming, case let .profileGift(peerId, _) = subject, let peer = state.peerMap[peerId] {
+                if (controller() as? GiftViewScreen)?.creatorUpgrade != nil {
+                    title = strings.Gift_Upgrade_Title
+                    uniqueText = strings.Gift_Upgrade_Unique_Description
+                    tradableText = strings.Gift_Upgrade_Tradable_Description
+                } else if !incoming, case let .profileGift(peerId, _) = subject, let peer = state.peerMap[peerId] {
                     var peerName = peer.compactDisplayTitle
                     if peerName.count > 22 {
                         peerName = "\(peerName.prefix(22))…"
