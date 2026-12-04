@@ -69,6 +69,22 @@ jobs:
           cp bazel-bin/Telegram/Swiftgram.ipa "build/artifacts/$artifact.ipa"
           echo "IPA_ARTIFACT=$artifact" >> "$GITHUB_ENV"
 
+      - name: Verify Creator Mode assets
+        run: |
+          python3 - <<'PY'
+          import gzip, json, os, zipfile
+          from pathlib import Path
+
+          assets = sorted(Path('Telegram/CreatorBearAssets').glob('*.tgs'))
+          assert len(assets) == 12
+          with zipfile.ZipFile(f'build/artifacts/{os.environ["IPA_ARTIFACT"]}.ipa') as ipa:
+              for asset in assets:
+                  data = ipa.read(f'Payload/Swiftgram.app/{asset.name}')
+                  assert data == asset.read_bytes(), asset.name
+                  animation = json.loads(gzip.decompress(data))
+                  assert (animation['w'], animation['h'], animation['fr']) == (512, 512, 60), asset.name
+          PY
+
       - name: Verify iPhone package
         if: inputs.target == 'iphone'
         run: |

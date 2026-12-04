@@ -39,7 +39,7 @@ final class CreatorChatGiftResolver {
     }
 
     private let context: AccountContext
-    private var cachedBearPatterns: [StarGift.UniqueGift.Attribute]?
+    private lazy var bearCatalog = CreatorBearCatalog(context: self.context)
     private var cache: [String: CachedGift] = [:]
 
     init(context: AccountContext) {
@@ -108,10 +108,10 @@ final class CreatorChatGiftResolver {
             }
             |> distinctUntilChanged
         }
-        let bearPatterns: Signal<[StarGift.UniqueGift.Attribute], NoError> = bearIds.isEmpty ? .single([]) : self.bearPatterns()
+        let catalog = bearIds.isEmpty ? nil : self.bearCatalog
 
-        return combineLatest(sender, resolved, bear, bearPatterns, CreatorGiftLedger.observe(accountId: accountId))
-        |> map { sender, resolved, bear, patterns, ledger in
+        return combineLatest(sender, resolved, bear, CreatorGiftLedger.observe(accountId: accountId))
+        |> map { sender, resolved, bear, ledger in
             var gifts: [EngineMessage.Id: TelegramMediaActionType] = [:]
             for (id, amount) in stars {
                 let count = ledger.receivedStars(for: creatorGiftKey(id)) ?? amount
@@ -126,8 +126,10 @@ final class CreatorChatGiftResolver {
             }
             if let bear {
                 for id in bearIds {
-                    if ledger.upgradedBears.contains(creatorGiftKey(id)),
-                       let upgraded = creatorUpgradedBear(bear, id: id, patterns: patterns) {
+                    let key = creatorGiftKey(id)
+                    if ledger.upgradedBears.contains(key), let catalog {
+                        let variant = ledger.bearVariant(for: key) ?? Int(id.id.magnitude)
+                        let upgraded = catalog.gift(bear, id: id, variant: variant)
                         gifts[id] = creatorUniqueGiftAction(upgraded, caption: nil, senderId: senderId)
                     } else {
                         gifts[id] = .starGift(
@@ -142,21 +144,6 @@ final class CreatorChatGiftResolver {
             }
             return CreatorChatGiftState(gifts: gifts, sender: sender)
         }
-    }
-
-    private func bearPatterns() -> Signal<[StarGift.UniqueGift.Attribute], NoError> {
-        if let cachedBearPatterns = self.cachedBearPatterns {
-            return .single(cachedBearPatterns)
-        }
-        return .single([])
-        |> then(creatorBearPatterns(context: self.context)
-        |> deliverOnMainQueue
-        |> map { [weak self] patterns in
-            if !patterns.isEmpty {
-                self?.cachedBearPatterns = patterns
-            }
-            return patterns
-        })
     }
 
     private func lookup(_ command: CreatorGiftCommand) -> Signal<StarGift.UniqueGift?, NoError> {
@@ -234,64 +221,5 @@ private func creatorUniqueGiftAction(_ gift: StarGift.UniqueGift, caption: Strin
         peerId: nil, senderId: senderId, savedId: nil, resaleAmount: nil, canTransferDate: nil,
         canResaleDate: nil, dropOriginalDetailsStars: nil, assigned: false, fromOffer: false,
         canCraftAt: nil, isCrafted: false, text: caption, entities: nil, nameHidden: false
-    )
-}
-
-func creatorBearPatterns(context: AccountContext) -> Signal<[StarGift.UniqueGift.Attribute], NoError> {
-    let payments = context.engine.payments
-    return payments.getUniqueStarGift(slug: "plushpepe-999")
-    |> map { Optional($0) }
-    |> `catch` { _ -> Signal<StarGift.UniqueGift?, NoError> in .single(nil) }
-    |> mapToSignal { source -> Signal<[StarGift.UniqueGift.Attribute], NoError> in
-        guard let source else {
-            return .single([])
-        }
-        func patterns(_ attributes: [StarGift.UniqueGift.Attribute]) -> [StarGift.UniqueGift.Attribute] {
-            return attributes.compactMap { attribute in
-                if case .pattern = attribute { return attribute }
-                return nil
-            }
-        }
-        return payments.getStarGiftUpgradeAttributes(giftId: source.giftId)
-        |> take(1)
-        |> map { attributes in
-            let variants = patterns(attributes ?? []).sorted { lhs, rhs in
-                if case let .pattern(_, a, _) = lhs, case let .pattern(_, b, _) = rhs {
-                    return a.fileId.id < b.fileId.id
-                }
-                return false
-            }
-            return variants.isEmpty ? patterns(source.attributes) : variants
-        }
-    }
-}
-
-func creatorUpgradedBear(_ bear: StarGift.Gift, id: EngineMessage.Id, patterns: [StarGift.UniqueGift.Attribute]) -> StarGift.UniqueGift? {
-    guard !patterns.isEmpty else {
-        return nil
-    }
-    let palettes: [(String, Int32, Int32, Int32)] = [
-        ("Rose", 0xC35782, 0x7C264A, 0xFFA8C9),
-        ("Mint", 0x469F80, 0x175741, 0x93E9C0),
-        ("Lavender", 0x7867CC, 0x413476, 0xC6BCFF),
-        ("Sky", 0x3B8FC6, 0x22547E, 0xA4E2FF),
-        ("Amber", 0xBD772F, 0x77431E, 0xFFD188)
-    ]
-    let seed = Int(id.id.magnitude)
-    let variant = seed % palettes.count
-    let (name, inner, outer, patternColor) = palettes[variant]
-    return StarGift.UniqueGift(
-        id: -Int64(seed) - 1, giftId: bear.id, title: bear.title ?? "Teddy Bear", number: Int32(clamping: seed),
-        slug: "creator-preview-bear-\(seed)", owner: nil,
-        attributes: [
-            .model(name: name, file: bear.file, rarity: .permille(200), crafted: false),
-            patterns[seed % patterns.count],
-            .backdrop(name: name, id: -Int32(variant + 1), innerColor: inner, outerColor: outer,
-                      patternColor: patternColor, textColor: 0xFFFFFF, rarity: .permille(200))
-        ],
-        availability: StarGift.UniqueGift.Availability(issued: 0, total: 0),
-        giftAddress: nil, resellAmounts: nil, resellForTonOnly: false, releasedBy: nil,
-        valueAmount: nil, valueCurrency: nil, valueUsdAmount: nil, flags: [], themePeerId: nil,
-        peerColor: nil, hostPeerId: nil, minOfferStars: nil, craftChancePermille: nil
     )
 }

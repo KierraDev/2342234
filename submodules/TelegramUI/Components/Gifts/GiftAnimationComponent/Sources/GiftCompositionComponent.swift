@@ -858,7 +858,7 @@ public final class GiftCompositionComponent: Component {
             
             let iconSize = CGSize(width: 136.0, height: 136.0)
             
-            if let (previewAttributes, mainGift) = uniqueSpinContext, !mainGift.slug.hasPrefix("creator-preview-bear-") {
+            if let (previewAttributes, mainGift) = uniqueSpinContext {
                 var mainModelFile: TelegramMediaFile?
                 for attribute in mainGift.attributes {
                     if case let .model(_, file, _, _) = attribute { mainModelFile = file; break }
@@ -983,14 +983,6 @@ public final class GiftCompositionComponent: Component {
             }
             
             if let animationNode = self.animationNode {
-                let modelTint: UIColor?
-                if case let .unique(preview, gift) = component.subject, gift.slug.hasPrefix("creator-preview-bear-"),
-                   preview == nil || component.revealedAttributes.contains(.model) {
-                    modelTint = patternColor?.withAlphaComponent(0.55)
-                } else {
-                    modelTint = nil
-                }
-                animationNode.setOverlayColor(modelTint, replace: false, animated: true)
                 let offset = component.animationOffset ?? .zero
                 var size = CGSize(width: iconSize.width, height: iconSize.height)
                 if let scale = component.animationScale {

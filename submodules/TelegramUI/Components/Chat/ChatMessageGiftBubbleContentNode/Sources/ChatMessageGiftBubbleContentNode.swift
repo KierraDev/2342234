@@ -1275,8 +1275,6 @@ public class ChatMessageGiftBubbleContentNode: ChatMessageBubbleContentNode {
                                 iconOffset = 32.0
                             }
                             let animationFrame = CGRect(origin: CGPoint(x: mediaBackgroundFrame.minX + floorToScreenPixels((mediaBackgroundFrame.width - iconSize.width) / 2.0), y: mediaBackgroundFrame.minY - 16.0 + iconOffset), size: iconSize)
-                            let modelTint = uniqueGift?.slug.hasPrefix("creator-preview-bear-") == true ? uniquePatternColor?.withAlphaComponent(0.55) : nil
-                            strongSelf.animationNode.setOverlayColor(modelTint, replace: false, animated: false)
                             strongSelf.animationNode.frame = animationFrame
                             strongSelf.animationNode.isHidden = isStoryEntity || animationSourceId == nil
                             strongSelf.placeholderNode.isHidden = animationSourceId == nil

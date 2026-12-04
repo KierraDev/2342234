@@ -2128,7 +2128,7 @@ ios_application(
     resources = [
         ":LaunchScreen",
         #":DefaultAppIcon",
-    ],
+    ] + glob(["CreatorBearAssets/*.tgs"]),
     frameworks = [
         ":MtProtoKitFramework",
         ":SwiftSignalKitFramework",

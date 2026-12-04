@@ -3,6 +3,7 @@ import SwiftSignalKit
 
 public struct CreatorGiftLedger: Codable, Equatable {
     public private(set) var upgradedBears: Set<String> = []
+    private var upgradedBearVariants: [String: Int]?
     private var receivedStars: [String: Int64] = [:]
     private var manualStars: Int64 = 0
 
@@ -48,8 +49,22 @@ public struct CreatorGiftLedger: Codable, Equatable {
         }
     }
 
-    public static func upgradeBear(_ id: String, accountId: Int64) {
+    public func bearVariant(for id: String) -> Int? {
+        return self.upgradedBearVariants?[id]
+    }
+
+    public static func nextBearVariant(for id: String, accountId: Int64) -> Int {
+        let ledger = Self.load(accountId: accountId)
+        return ledger.bearVariant(for: id) ?? ledger.upgradedBears.count
+    }
+
+    public static func upgradeBear(_ id: String, variant: Int, accountId: Int64) {
         Self.update(accountId: accountId) { ledger in
+            var variants = ledger.upgradedBearVariants ?? [:]
+            if variants[id] == nil {
+                variants[id] = variant
+                ledger.upgradedBearVariants = variants
+            }
             ledger.upgradedBears.insert(id)
         }
     }

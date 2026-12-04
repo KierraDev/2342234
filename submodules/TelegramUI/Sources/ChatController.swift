@@ -933,25 +933,23 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                     let senderName = message.author.flatMap(EnginePeer.init)?.compactDisplayTitle ?? ""
                     let context = self.context
                     let strings = self.presentationData.strings
-                    let _ = (creatorBearPatterns(context: context)
-                    |> deliverOnMainQueue).start(next: { [weak self] patterns in
-                        guard let self else {
-                            return
-                        }
-                        guard let upgraded = creatorUpgradedBear(bear, id: id, patterns: patterns) else {
-                            self.present(textAlertController(context: context, updatedPresentationData: self.updatedPresentationData, title: nil, text: strings.Login_UnknownError, actions: [
-                                TextAlertAction(type: .defaultAction, title: strings.Common_OK, action: {})
-                            ]), in: .window(.root))
-                            return
-                        }
-                        self.push(GiftViewScreen(
-                            context: context,
-                            subject: .upgradePreview(bear, upgraded.attributes, senderName),
-                            creatorUpgrade: .init(gift: upgraded, commit: {
-                                CreatorGiftLedger.upgradeBear(creatorGiftKey(id), accountId: accountId)
-                            })
-                        ))
-                    })
+                    guard let catalog = CreatorBearCatalog(context: context) else {
+                        self.present(textAlertController(context: context, updatedPresentationData: self.updatedPresentationData, title: nil, text: strings.Login_UnknownError, actions: [
+                            TextAlertAction(type: .defaultAction, title: strings.Common_OK, action: {})
+                        ]), in: .window(.root))
+                        return true
+                    }
+                    let key = creatorGiftKey(id)
+                    let variant = CreatorGiftLedger.nextBearVariant(for: key, accountId: accountId)
+                    let upgraded = catalog.gift(bear, id: id, variant: variant)
+                    let previewAttributes = catalog.previewAttributes
+                    self.push(GiftViewScreen(
+                        context: context,
+                        subject: .upgradePreview(bear, previewAttributes, senderName),
+                        creatorUpgrade: .init(gift: upgraded, previewAttributes: previewAttributes, commit: {
+                            CreatorGiftLedger.upgradeBear(key, variant: variant, accountId: accountId)
+                        })
+                    ))
                     return true
                 default:
                     break

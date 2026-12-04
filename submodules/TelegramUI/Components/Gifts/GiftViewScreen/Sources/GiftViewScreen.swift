@@ -2584,7 +2584,7 @@ private final class GiftViewSheetContent: CombinedComponent {
                     return
                 }
                 let uniqueGift = creatorUpgrade.gift
-                self.upgradePreview = StarGiftUpgradePreview(attributes: uniqueGift.attributes, prices: [], nextPrices: [])
+                self.upgradePreview = StarGiftUpgradePreview(attributes: creatorUpgrade.previewAttributes, prices: [], nextPrices: [])
                 self.inProgress = true
                 self.updated()
                 
@@ -6999,10 +6999,12 @@ public class GiftViewScreen: ViewControllerComponentContainer {
     fileprivate let openChatTheme: (() -> Void)?
     public struct CreatorUpgrade {
         let gift: StarGift.UniqueGift
+        let previewAttributes: [StarGift.UniqueGift.Attribute]
         let commit: () -> Void
 
-        public init(gift: StarGift.UniqueGift, commit: @escaping () -> Void) {
+        public init(gift: StarGift.UniqueGift, previewAttributes: [StarGift.UniqueGift.Attribute], commit: @escaping () -> Void) {
             self.gift = gift
+            self.previewAttributes = previewAttributes
             self.commit = commit
         }
     }
