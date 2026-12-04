@@ -1,3 +1,4 @@
+import GiftViewScreen
 import SGSimpleSettings
 import Foundation
 import UIKit
@@ -915,10 +916,46 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
             guard let self, self.isNodeLoaded else {
                 return false
             }
-            if let gift = self.chatDisplayNode.historyNode.creatorPreviewGift(in: message) {
-                self.chatDisplayNode.dismissInput()
-                self.push(self.context.sharedContext.makeGiftViewScreen(context: self.context, gift: gift, shareStory: nil, openChatTheme: nil, dismissed: nil))
-                return true
+            if let action = self.chatDisplayNode.historyNode.creatorPreviewGiftAction(in: message) {
+                switch action {
+                case let .starGiftUnique(.unique(gift), _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _):
+                    self.chatDisplayNode.dismissInput()
+                    self.push(GiftViewScreen(context: self.context, subject: .uniqueGift(gift, nil)))
+                    return true
+                case .giftStars:
+                    self.chatDisplayNode.dismissInput()
+                    self.push(self.context.sharedContext.makeStarsGiftScreen(context: self.context, message: EngineMessage(message)))
+                    return true
+                case let .starGift(.generic(bear), _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _):
+                    self.chatDisplayNode.dismissInput()
+                    let id = message.id
+                    let accountId = self.context.account.peerId.id._internalGetInt64Value()
+                    let senderName = message.author.flatMap(EnginePeer.init)?.compactDisplayTitle ?? ""
+                    let context = self.context
+                    let strings = self.presentationData.strings
+                    let _ = (creatorBearPatterns(context: context)
+                    |> deliverOnMainQueue).start(next: { [weak self] patterns in
+                        guard let self else {
+                            return
+                        }
+                        guard let upgraded = creatorUpgradedBear(bear, id: id, patterns: patterns) else {
+                            self.present(textAlertController(context: context, updatedPresentationData: self.updatedPresentationData, title: nil, text: strings.Login_UnknownError, actions: [
+                                TextAlertAction(type: .defaultAction, title: strings.Common_OK, action: {})
+                            ]), in: .window(.root))
+                            return
+                        }
+                        self.push(GiftViewScreen(
+                            context: context,
+                            subject: .upgradePreview(bear, upgraded.attributes, senderName),
+                            creatorUpgrade: .init(gift: upgraded, commit: {
+                                CreatorGiftLedger.upgradeBear(creatorGiftKey(id), accountId: accountId)
+                            })
+                        ))
+                    })
+                    return true
+                default:
+                    break
+                }
             }
             guard let message = self.chatDisplayNode.historyNode.messageInCurrentHistoryView(message.id)?._asMessage() else {
                 return false

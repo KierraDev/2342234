@@ -132,7 +132,9 @@
 "CreatorMode.SenderHelp" = "Choose the chat where the sender will send messages and gift commands.";
 "CreatorMode.ProfileHelp" = "This profile is shown in the sender’s chat header, profile screen, and gift cards.";
 "CreatorMode.Commands" = "Gift Commands";
-"CreatorMode.CommandExamples" = "gift low-rider 777 or gift low-rider-777";
+"CreatorMode.CommandExamples" = "gift stars 100, gift bear, gift plush-pepe 999 hello";
+"CreatorMode.StarsBalance" = "Preview Stars Balance";
+"CreatorMode.AddStars" = "Add Preview Stars";
 
 "Settings.SmallReactions" = "Small Reactions";
 "Settings.HideReactions" = "Hide Reactions";

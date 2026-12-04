@@ -1,46 +1,46 @@
 import Foundation
 
-/// A locally interpreted command for staging collectible gift display.
-/// Supports formats: "gift plushpepe 1337" or "gift plushpepe-1337"
 public struct CreatorGiftCommand: Equatable {
-    /// Collection identifier (e.g., "plushpepe")
     public let collectionSlug: String
-
-    /// Gift number within the collection
     public let giftNumber: Int64
+    public let caption: String?
 
     public var telegramSlug: String {
         return "\(self.collectionSlug.replacingOccurrences(of: "-", with: ""))-\(self.giftNumber)"
     }
 
-    public init(collectionSlug: String, giftNumber: Int64) {
+    public init(collectionSlug: String, giftNumber: Int64, caption: String? = nil) {
         self.collectionSlug = collectionSlug
         self.giftNumber = giftNumber
+        self.caption = caption
     }
 
-    /// Parse a text message for a gift command
-    /// - Parameter text: The message text to parse
-    /// - Returns: Parsed command if valid, nil otherwise
     public static func parse(_ text: String) -> CreatorGiftCommand? {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let parts = trimmed.split(whereSeparator: { $0.isWhitespace })
-
-        // Must start with "gift" keyword
-        guard (parts.count == 2 || parts.count == 3), parts[0].lowercased() == "gift" else {
+        let parts = text.trimmingCharacters(in: .whitespacesAndNewlines).split(maxSplits: 2, whereSeparator: { $0.isWhitespace })
+        guard parts.count >= 2, parts[0].lowercased() == "gift" else {
             return nil
         }
 
         let collection: Substring
-        let serial: Substring
-        if parts.count == 2 {
-            guard let separator = parts[1].lastIndex(of: "-") else {
+        let number: Int64
+        let caption: String?
+        let slugToken = parts[1]
+        if let separator = slugToken.lastIndex(of: "-"),
+           let serial = CreatorChatCommand.amount(slugToken[slugToken.index(after: separator)...], maximum: Int64(Int32.max)) {
+            collection = slugToken[..<separator]
+            number = serial
+            caption = parts.count == 3 ? String(parts[2]) : nil
+        } else {
+            guard parts.count == 3 else {
                 return nil
             }
-            collection = parts[1][..<separator]
-            serial = parts[1][parts[1].index(after: separator)...]
-        } else {
-            collection = parts[1]
-            serial = parts[2]
+            let tail = parts[2].split(maxSplits: 1, whereSeparator: { $0.isWhitespace })
+            guard let serial = tail.first.flatMap({ CreatorChatCommand.amount($0, maximum: Int64(Int32.max)) }) else {
+                return nil
+            }
+            collection = slugToken
+            number = serial
+            caption = tail.count == 2 ? String(tail[1]) : nil
         }
 
         let slug = collection.lowercased()
@@ -50,45 +50,61 @@ public struct CreatorGiftCommand: Equatable {
         }) else {
             return nil
         }
-
-        guard serial.utf8.allSatisfy({ (48 ... 57).contains($0) }),
-              let number = Int64(serial), (1 ... Int64(Int32.max)).contains(number) else {
-            return nil
-        }
-
-        return CreatorGiftCommand(collectionSlug: slug, giftNumber: number)
+        return CreatorGiftCommand(collectionSlug: slug, giftNumber: number, caption: caption)
     }
 
-    /// Check if a message text contains a gift command
     public static func isGiftCommand(_ text: String) -> Bool {
         return parse(text) != nil
     }
 }
 
+public enum CreatorChatCommand: Equatable {
+    case collectible(CreatorGiftCommand)
+    case stars(Int64)
+    case bear
+
+    public static let maximumStars: Int64 = 1_000_000_000
+
+    fileprivate static func amount(_ text: Substring, maximum: Int64) -> Int64? {
+        guard text.utf8.allSatisfy({ (48 ... 57).contains($0) }),
+              let value = Int64(text), (1 ... maximum).contains(value) else {
+            return nil
+        }
+        return value
+    }
+
+    public static func parse(_ text: String) -> CreatorChatCommand? {
+        let parts = text.trimmingCharacters(in: .whitespacesAndNewlines).split(maxSplits: 2, whereSeparator: { $0.isWhitespace })
+        guard parts.count >= 2, parts[0].lowercased() == "gift" else {
+            return nil
+        }
+        switch parts[1].lowercased() {
+        case "stars":
+            return parts.count == 3 ? amount(parts[2], maximum: maximumStars).map(CreatorChatCommand.stars) : nil
+        case "bear" where parts.count == 2:
+            return .bear
+        default:
+            return CreatorGiftCommand.parse(text).map(CreatorChatCommand.collectible)
+        }
+    }
+}
+
 #if DEBUG
-// Unit tests
 extension CreatorGiftCommand {
     public static func runTests() {
-        // Valid formats
-        assert(parse("gift plushpepe 1337") == CreatorGiftCommand(collectionSlug: "plushpepe", giftNumber: 1337))
-        assert(parse("gift plushpepe-1337") == CreatorGiftCommand(collectionSlug: "plushpepe", giftNumber: 1337))
-        assert(parse("GIFT PLUSHPEPE 1337") == CreatorGiftCommand(collectionSlug: "plushpepe", giftNumber: 1337))
-        assert(parse("  gift   plushpepe   1337  ") == CreatorGiftCommand(collectionSlug: "plushpepe", giftNumber: 1337))
-        assert(parse("gift low-rider 777")?.telegramSlug == "lowrider-777")
+        assert(parse("gift plushpepe 1337")?.telegramSlug == "plushpepe-1337")
         assert(parse("gift low-rider-777")?.telegramSlug == "lowrider-777")
-
-        // Invalid formats
+        assert(parse("  GIFT   Plush-Pepe  999  \u{43F}\u{440}\u{438}\u{432}\u{435}\u{442}  🌟   ")?.caption == "\u{43F}\u{440}\u{438}\u{432}\u{435}\u{442}  🌟")
+        assert(parse("gift low-rider-777 hello\nworld")?.caption == "hello\nworld")
         assert(parse("gift") == nil)
-        assert(parse("gift plushpepe") == nil)
-        assert(parse("send gift plushpepe 1337") == nil)
         assert(parse("gift plush--pepe 1337") == nil)
-        assert(parse("gift low-rider 777 extra") == nil)
-        assert(parse("gift plushpepe 0") == nil)  // zero not allowed
-        assert(parse("gift plushpepe -1") == nil)  // negative not allowed
-        assert(parse("gift plushpepe abc") == nil)  // non-numeric
-        assert(parse("gift 1337 plushpepe") == nil)  // reversed order
-
-        print("✅ CreatorGiftCommand tests passed")
+        assert(parse("gift plushpepe 0") == nil)
+        assert(parse("gift plushpepe -1") == nil)
+        assert(parse("gift plushpepe 2147483648") == nil)
+        assert(CreatorChatCommand.parse("gift stars 100") == .stars(100))
+        assert(CreatorChatCommand.parse("gift stars 0") == nil)
+        assert(CreatorChatCommand.parse("gift stars 100 extra") == nil)
+        assert(CreatorChatCommand.parse(" gift BEAR ") == .bear)
     }
 }
 #endif

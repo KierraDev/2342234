@@ -32,6 +32,12 @@ jobs:
           sudo xcode-select --switch "/Applications/Xcode_${xcode_version}.app/Contents/Developer"
           xcodebuild -version
 
+      - name: Test Creator Mode commands
+        run: |
+          echo 'CreatorGiftCommand.runTests()' > "$RUNNER_TEMP/main.swift"
+          xcrun swiftc -D DEBUG Swiftgram/SGSimpleSettings/Sources/CreatorGiftCommand.swift "$RUNNER_TEMP/main.swift" -o "$RUNNER_TEMP/creator-command-tests"
+          "$RUNNER_TEMP/creator-command-tests"
+
       - name: Build Swiftgram
         env:
           BUILD_TARGET: ${{ inputs.target }}

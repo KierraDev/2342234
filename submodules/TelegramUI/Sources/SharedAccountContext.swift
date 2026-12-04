@@ -4582,7 +4582,19 @@ public final class SharedAccountContextImpl: SharedAccountContext {
     }
     
     public func makeStarsTransactionsScreen(context: AccountContext, starsContext: StarsContext) -> ViewController {
-        return StarsTransactionsScreen(context: context, starsContext: starsContext)
+        if starsContext.ton {
+            return StarsTransactionsScreen(context: context, starsContext: starsContext)
+        }
+        let accountId = context.account.peerId.id._internalGetInt64Value()
+        let previewBalance = combineLatest(
+            CreatorModeManager.shared.observeSettings(accountId: accountId),
+            CreatorGiftLedger.observe(accountId: accountId)
+        )
+        |> map { settings, ledger -> Int64? in
+            return settings.enabled ? ledger.balance : nil
+        }
+        |> distinctUntilChanged
+        return StarsTransactionsScreen(context: context, starsContext: starsContext, previewBalance: previewBalance)
     }
         
     public func makeStarsPurchaseScreen(context: AccountContext, starsContext: StarsContext, options: [Any], purpose: StarsPurchasePurpose, targetPeerId: EnginePeer.Id?, customTheme: PresentationTheme?, completion: @escaping (Int64) -> Void) -> ViewController {

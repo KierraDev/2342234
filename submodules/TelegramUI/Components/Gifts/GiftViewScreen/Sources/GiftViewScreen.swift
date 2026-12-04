@@ -440,8 +440,6 @@ private final class GiftViewSheetContent: CombinedComponent {
         var inProgress = false
         var canSkip = false
         
-        var testUpgradeAnimation = !"".isEmpty
-                
         var upgradeForm: BotPaymentForm?
         var upgradeFormDisposable: Disposable?
         var upgradeDisposable: Disposable?
@@ -564,30 +562,6 @@ private final class GiftViewSheetContent: CombinedComponent {
                         })
                     }
                     
-                    if self.testUpgradeAnimation {
-                        if gift.giftId != 0 {
-                            self.upgradePreviewDisposable.add((context.engine.payments.starGiftUpgradePreview(giftId: gift.giftId)
-                            |> deliverOnMainQueue).start(next: { [weak self] upgradePreview in
-                                guard let self, let upgradePreview else {
-                                    return
-                                }
-                                self.upgradePreview = upgradePreview
-                                
-                                for attribute in upgradePreview.attributes {
-                                    switch attribute {
-                                    case let .model(_, file, _, _):
-                                        self.upgradePreviewDisposable.add(freeMediaFileResourceInteractiveFetched(account: self.context.account, userLocation: .other, fileReference: .standalone(media: file), resource: file.resource).start())
-                                    case let .pattern(_, file, _):
-                                        self.upgradePreviewDisposable.add(freeMediaFileResourceInteractiveFetched(account: self.context.account, userLocation: .other, fileReference: .standalone(media: file), resource: file.resource).start())
-                                    default:
-                                        break
-                                    }
-                                }
-                                
-                                self.updated()
-                            }))
-                        }
-                    }
                 } else if case let .generic(gift) = arguments.gift {
                     if let releasedBy = gift.releasedBy {
                         peerIds.append(releasedBy)
@@ -2605,18 +2579,22 @@ private final class GiftViewSheetContent: CombinedComponent {
             let secondDuration = duration * secondFraction
             let thirdDuration = duration * thirdFraction
             
-            if self.testUpgradeAnimation, let arguments = self.subject.arguments, case let .unique(uniqueGift) = arguments.gift {
+            if let controller = self.getController() as? GiftViewScreen, let creatorUpgrade = controller.creatorUpgrade {
+                guard !self.inProgress, !self.justUpgraded else {
+                    return
+                }
+                let uniqueGift = creatorUpgrade.gift
+                self.upgradePreview = StarGiftUpgradePreview(attributes: uniqueGift.attributes, prices: [], nextPrices: [])
                 self.inProgress = true
                 self.updated()
                 
-                if let controller = self.getController() as? GiftViewScreen {
-                    controller.showBalance = false
-                }
-                
+                controller.showBalance = false
+
                 Queue.mainQueue().after(0.5, {
+                    creatorUpgrade.commit()
+                    self.subject = .uniqueGift(uniqueGift, nil)
                     self.canSkip = true
-                    self.updated(transition: .immediate)
-                    
+
                     self.inProgress = false
                     self.inUpgradePreview = false
                     
@@ -3369,7 +3347,7 @@ private final class GiftViewSheetContent: CombinedComponent {
             var showUpgradePreview = false
             if state.inUpgradePreview, let _ = state.upgradePreview {
                 showUpgradePreview = true
-            } else if case .upgradePreview = component.subject {
+            } else if case .upgradePreview = subject {
                 showUpgradePreview = true
             }
 
@@ -5794,6 +5772,19 @@ private final class GiftViewSheetContent: CombinedComponent {
                                 }
                             }
                         })
+            } else if showUpgradePreview, let giftController = controller() as? GiftViewScreen, giftController.creatorUpgrade != nil {
+                buttonComponent = ButtonComponent(
+                    background: buttonBackground,
+                    content: AnyComponentWithIdentity(
+                        id: AnyHashable("creatorUpgrade"),
+                        component: AnyComponent(MultilineTextComponent(text: .plain(NSAttributedString(string: strings.Gift_Upgrade_Upgrade, font: Font.semibold(17.0), textColor: theme.list.itemCheckColors.foregroundColor, paragraphAlignment: .center))))
+                    ),
+                    isEnabled: !state.inProgress,
+                    displaysProgress: state.inProgress,
+                    action: { [weak state] in
+                        state?.commitUpgrade()
+                    }
+                )
             } else if state.inUpgradePreview {
                 if state.cachedStarImage == nil || state.cachedStarImage?.1 !== theme {
                     state.cachedStarImage = (generateTintedImage(image: UIImage(bundleImageName: "Item List/PremiumIcon"), color: theme.list.itemCheckColors.foregroundColor)!, theme)
@@ -7002,6 +6993,17 @@ public class GiftViewScreen: ViewControllerComponentContainer {
     fileprivate let togglePinnedToTop: ((StarGiftReference, Bool) -> Bool)?
     fileprivate let shareStory: ((StarGift.UniqueGift) -> Void)?
     fileprivate let openChatTheme: (() -> Void)?
+    public struct CreatorUpgrade {
+        let gift: StarGift.UniqueGift
+        let commit: () -> Void
+
+        public init(gift: StarGift.UniqueGift, commit: @escaping () -> Void) {
+            self.gift = gift
+            self.commit = commit
+        }
+    }
+
+    fileprivate let creatorUpgrade: CreatorUpgrade?
     fileprivate let customAction: CustomAction?
     
     public var disposed: () -> Void = {}
@@ -7024,7 +7026,8 @@ public class GiftViewScreen: ViewControllerComponentContainer {
         togglePinnedToTop: ((StarGiftReference, Bool) -> Bool)? = nil,
         shareStory: ((StarGift.UniqueGift) -> Void)? = nil,
         openChatTheme: (() -> Void)? = nil,
-        customAction: CustomAction? = nil
+        customAction: CustomAction? = nil,
+        creatorUpgrade: CreatorUpgrade? = nil
     ) {
         self.context = context
         self.subject = subject
@@ -7042,6 +7045,7 @@ public class GiftViewScreen: ViewControllerComponentContainer {
         self.shareStory = shareStory
         self.openChatTheme = openChatTheme
         self.customAction = customAction
+        self.creatorUpgrade = creatorUpgrade
         
         if case let .unique(gift) = subject.arguments?.gift, gift.resellForTonOnly {
             self.balanceCurrency = .ton

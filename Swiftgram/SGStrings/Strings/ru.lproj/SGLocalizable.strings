@@ -125,7 +125,9 @@
 "CreatorMode.SenderHelp" = "Выберите чат, в котором отправитель будет писать сообщения и команды подарков.";
 "CreatorMode.ProfileHelp" = "Этот профиль отображается в шапке чата с отправителем, на экране профиля и в карточках подарков.";
 "CreatorMode.Commands" = "Команды подарков";
-"CreatorMode.CommandExamples" = "gift low-rider 777 или gift low-rider-777";
+"CreatorMode.CommandExamples" = "gift stars 100, gift bear, gift plush-pepe 999 привет";
+"CreatorMode.StarsBalance" = "Баланс звёзд для съёмки";
+"CreatorMode.AddStars" = "Добавить звёзды для съёмки";
 
 "Settings.SmallReactions" = "Маленькие реакции";
 "Settings.HideReactions" = "Скрыть реакции";

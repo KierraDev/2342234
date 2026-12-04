@@ -4096,21 +4096,20 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
     }
 
     private func originalCreatorCommand(for message: Message) -> Message? {
-        guard !message.media.isEmpty, CreatorGiftCommand.isGiftCommand(message.text),
+        guard message.text.isEmpty, !message.media.isEmpty,
               let original = self.historyView?.originalView.entries.first(where: { $0.message.id == message.id })?.message,
-              original.media.isEmpty, original.text == message.text else {
+              original.flags.contains(.Incoming), original.media.isEmpty,
+              CreatorChatCommand.parse(original.text) != nil else {
             return nil
         }
         return original
     }
 
-    func creatorPreviewGift(in message: Message) -> StarGift.UniqueGift? {
-        guard self.originalCreatorCommand(for: message) != nil,
-              let action = message.media.first as? TelegramMediaAction,
-              case let .starGiftUnique(.unique(gift), _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) = action.action else {
+    func creatorPreviewGiftAction(in message: Message) -> TelegramMediaActionType? {
+        guard self.originalCreatorCommand(for: message) != nil else {
             return nil
         }
-        return gift
+        return (message.media.first as? TelegramMediaAction)?.action
     }
     
     public func messageGroupInCurrentHistoryView(_ id: MessageId) -> [Message]? {

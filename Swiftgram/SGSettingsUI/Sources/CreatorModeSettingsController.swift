@@ -1,3 +1,4 @@
+import UIKit
 import AccountContext
 import Display
 import ItemListUI
@@ -13,6 +14,7 @@ private enum CreatorModeSection: Int32, SGItemListSection {
     case mode
     case focus
     case configuration
+    case stars
     case commands
 }
 
@@ -24,6 +26,7 @@ private enum CreatorModeToggle: Hashable {
 private enum CreatorModeLink: Hashable {
     case targetChat
     case appearanceProfile
+    case addStars
 }
 
 private typealias CreatorModeEntry = SGItemListUIEntry<CreatorModeSection, CreatorModeToggle, AnyHashable, AnyHashable, CreatorModeLink, AnyHashable>
@@ -45,6 +48,7 @@ public func creatorModeSettingsController(context: AccountContext) -> ViewContro
             return false
         }
     }
+    var presentAmount: (() -> Void)?
     var pushController: ((ViewController) -> Void)?
     let arguments = CreatorModeArguments(context: context, setBoolValue: { setting, value in
         _ = updateSettings { updated in
@@ -56,6 +60,10 @@ public func creatorModeSettingsController(context: AccountContext) -> ViewContro
             }
         }
     }, openDisclosureLink: { link in
+        if link == .addStars {
+            presentAmount?()
+            return
+        }
         let isTargetChat = link == .targetChat
         let language = context.sharedContext.currentPresentationData.with { $0.strings.baseLanguageCode }
         var filter: ChatListNodePeersFilter = [.onlyPrivateChats, .excludeSecretChats, .excludeBots, .doNotSearchMessages]
@@ -100,8 +108,8 @@ public func creatorModeSettingsController(context: AccountContext) -> ViewContro
         combineLatest(observePeer(settings.targetChatPeerId), observePeer(settings.appearanceProfilePeerId))
         |> map { chat, profile in (settings, chat, profile) }
     }
-    let signal = combineLatest(configuration, context.sharedContext.presentationData)
-    |> map { configuration, presentationData -> (ItemListControllerState, (ItemListNodeState, Any)) in
+    let signal = combineLatest(configuration, context.sharedContext.presentationData, CreatorGiftLedger.observe(accountId: accountId))
+    |> map { configuration, presentationData, ledger -> (ItemListControllerState, (ItemListNodeState, Any)) in
         let (settings, chat, profile) = configuration
         let listPresentationData = ItemListPresentationData(presentationData)
         let language = presentationData.strings.baseLanguageCode
@@ -120,6 +128,8 @@ public func creatorModeSettingsController(context: AccountContext) -> ViewContro
             entries.append(.notice(id: 5, section: .focus, text: i18n("CreatorMode.SenderHelp", language)))
             entries.append(.disclosure(id: 6, section: .configuration, link: .appearanceProfile, text: profileName.map { "\(profileLabel) · \($0)" } ?? profileLabel))
             entries.append(.notice(id: 7, section: .configuration, text: i18n("CreatorMode.ProfileHelp", language)))
+            entries.append(.header(id: 10, section: .stars, text: "\(i18n("CreatorMode.StarsBalance", language)) · \(ledger.balance) ⭐", badge: nil))
+            entries.append(.disclosure(id: 11, section: .stars, link: .addStars, text: i18n("CreatorMode.AddStars", language)))
         }
         entries.append(.header(id: 8, section: .commands, text: i18n("CreatorMode.Commands", language), badge: nil))
         entries.append(.notice(id: 9, section: .commands, text: i18n("CreatorMode.CommandExamples", language)))
@@ -135,6 +145,29 @@ public func creatorModeSettingsController(context: AccountContext) -> ViewContro
         return (controllerState, (listState, arguments))
     }
     let controller = ItemListController(context: context, state: signal)
+    presentAmount = { [weak controller] in
+        let strings = context.sharedContext.currentPresentationData.with { $0.strings }
+        let title = i18n("CreatorMode.AddStars", strings.baseLanguageCode)
+        let alert = UIAlertController(title: title, message: nil, preferredStyle: .alert)
+        alert.addTextField { field in
+            field.keyboardType = .numberPad
+            field.placeholder = "100"
+        }
+        alert.addAction(UIAlertAction(title: strings.Common_Cancel, style: .cancel))
+        let add = UIAlertAction(title: strings.Common_OK, style: .default) { [weak alert] _ in
+            guard let text = alert?.textFields?.first?.text, let amount = Int64(text) else {
+                return
+            }
+            CreatorGiftLedger.addStars(amount, accountId: accountId)
+        }
+        add.isEnabled = false
+        alert.textFields?.first?.addAction(UIAction { [weak alert, weak add] _ in
+            let amount = Int64(alert?.textFields?.first?.text ?? "") ?? 0
+            add?.isEnabled = (1 ... CreatorChatCommand.maximumStars).contains(amount)
+        }, for: .editingChanged)
+        alert.addAction(add)
+        controller?.present(alert, animated: true)
+    }
     pushController = { [weak controller] selection in
         controller?.push(selection)
     }

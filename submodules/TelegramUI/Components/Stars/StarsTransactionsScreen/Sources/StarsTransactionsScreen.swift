@@ -33,6 +33,7 @@ final class StarsTransactionsScreenComponent: Component {
     typealias EnvironmentType = ViewControllerComponentContainer.Environment
     
     let context: AccountContext
+    let previewBalance: Signal<Int64?, NoError>?
     let starsContext: StarsContext
     let starsRevenueStatsContext: StarsRevenueStatsContext
     let subscriptionsContext: StarsSubscriptionsContext?
@@ -46,6 +47,7 @@ final class StarsTransactionsScreenComponent: Component {
     init(
         context: AccountContext,
         starsContext: StarsContext,
+        previewBalance: Signal<Int64?, NoError>?,
         starsRevenueStatsContext: StarsRevenueStatsContext,
         subscriptionsContext: StarsSubscriptionsContext?,
         openTransaction: @escaping (StarsContext.State.Transaction) -> Void,
@@ -57,6 +59,7 @@ final class StarsTransactionsScreenComponent: Component {
     ) {
         self.context = context
         self.starsContext = starsContext
+        self.previewBalance = previewBalance
         self.starsRevenueStatsContext = starsRevenueStatsContext
         self.subscriptionsContext = subscriptionsContext
         self.openTransaction = openTransaction
@@ -152,6 +155,8 @@ final class StarsTransactionsScreenComponent: Component {
         
         private var ignoreScrolling: Bool = false
         
+        private var previewBalance: StarsAmount?
+        private var previewBalanceDisposable: Disposable?
         private var stateDisposable: Disposable?
         private var starsState: StarsContext.State?
         
@@ -222,6 +227,7 @@ final class StarsTransactionsScreenComponent: Component {
         
         deinit {
             self.stateDisposable?.dispose()
+            self.previewBalanceDisposable?.dispose()
             self.revenueStateDisposable?.dispose()
             self.subscriptionsStateDisposable?.dispose()
         }
@@ -393,6 +399,17 @@ final class StarsTransactionsScreenComponent: Component {
             let presentationData = component.context.sharedContext.currentPresentationData.with { $0 }
             
             if self.stateDisposable == nil {
+                if let previewBalance = component.previewBalance {
+                    self.previewBalanceDisposable = (previewBalance |> deliverOnMainQueue).start(next: { [weak self] value in
+                        guard let self else {
+                            return
+                        }
+                        self.previewBalance = value.map { StarsAmount(value: $0, nanos: 0) }
+                        if !self.isUpdating {
+                            self.state?.updated()
+                        }
+                    })
+                }
                 self.stateDisposable = (component.starsContext.state
                 |> deliverOnMainQueue).start(next: { [weak self] state in
                     guard let self else {
@@ -610,7 +627,7 @@ final class StarsTransactionsScreenComponent: Component {
             if component.starsContext.ton {
                 formattedBalance = formatTonAmountText(self.starsState?.balance.value ?? 0, dateTimeFormat: environment.dateTimeFormat)
             } else {
-                formattedBalance = formatStarsAmountText(self.starsState?.balance ?? StarsAmount.zero, dateTimeFormat: environment.dateTimeFormat)
+                formattedBalance = formatStarsAmountText(self.previewBalance ?? self.starsState?.balance ?? StarsAmount.zero, dateTimeFormat: environment.dateTimeFormat)
             }
             let smallLabelFont = Font.regular(11.0)
             let labelFont = Font.semibold(14.0)
@@ -809,7 +826,7 @@ final class StarsTransactionsScreenComponent: Component {
                             theme: environment.theme,
                             strings: environment.strings,
                             dateTimeFormat: environment.dateTimeFormat,
-                            count: self.starsState?.balance ?? StarsAmount.zero,
+                            count: self.previewBalance ?? self.starsState?.balance ?? StarsAmount.zero,
                             currency: component.starsContext.ton ? .ton : .stars,
                             rate: nil,
                             actionTitle: component.starsContext.ton ? environment.strings.Ton_WithdrawViaFragment : (withdrawAvailable ? environment.strings.Stars_Intro_BuyShort : environment.strings.Stars_Intro_Buy),
@@ -1270,7 +1287,7 @@ public final class StarsTransactionsScreen: ViewControllerComponentContainer {
     private weak var tooltipScreen: UndoOverlayController?
     private var timer: Foundation.Timer?
     
-    public init(context: AccountContext, starsContext: StarsContext, forceDark: Bool = false) {
+    public init(context: AccountContext, starsContext: StarsContext, forceDark: Bool = false, previewBalance: Signal<Int64?, NoError>? = nil) {
         self.context = context
         self.starsContext = starsContext
         
@@ -1290,6 +1307,7 @@ public final class StarsTransactionsScreen: ViewControllerComponentContainer {
         super.init(context: context, component: StarsTransactionsScreenComponent(
             context: self.context,
             starsContext: self.starsContext,
+            previewBalance: previewBalance,
             starsRevenueStatsContext: self.starsRevenueStatsContext,
             subscriptionsContext: self.subscriptionsContext,
             openTransaction: { transaction in
