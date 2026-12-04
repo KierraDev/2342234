@@ -6,6 +6,12 @@ on:
   pull_request:
     branches: [main, master]
   workflow_dispatch:
+    inputs:
+      target:
+        description: Build target
+        type: choice
+        options: [simulator, iphone]
+        default: simulator
 
 permissions:
   contents: read
@@ -26,21 +32,52 @@ jobs:
           sudo xcode-select --switch "/Applications/Xcode_${xcode_version}.app/Contents/Developer"
           xcodebuild -version
 
-      - name: Build Swiftgram for the iOS Simulator
+      - name: Build Swiftgram
+        env:
+          BUILD_TARGET: ${{ inputs.target }}
         run: |
           build_number=$(( $(git rev-list --count HEAD) + $(cat build_number_offset) ))
+          config=build-system/appstore-configuration.json
+          if [[ "$BUILD_TARGET" == iphone ]]; then
+            config="$RUNNER_TEMP/creator-iphone.json"
+            python3 - "$config" <<'PY'
+          import json, sys
+          from pathlib import Path
+          config = json.loads(Path('build-system/appstore-configuration.json').read_text())
+          config['bundle_id'] = 'local.creator.swiftgram'
+          Path(sys.argv[1]).write_text(json.dumps(config))
+          PY
+            args=(--configuration=debug_arm64 --standaloneInstall)
+            artifact=Swiftgram-iPhone
+          else
+            args=(--configuration=debug_sim_arm64 --disableProvisioningProfiles)
+            artifact=Swiftgram-simulator
+          fi
           python3 -u build-system/Make/Make.py build \
-            --configurationPath build-system/appstore-configuration.json \
+            --configurationPath "$config" \
             --xcodeManagedCodesigning \
-            --disableProvisioningProfiles \
-            --configuration debug_sim_arm64 \
+            "${args[@]}" \
             --buildNumber "$build_number"
           mkdir -p build/artifacts
-          cp bazel-bin/Telegram/Swiftgram.ipa build/artifacts/Swiftgram-simulator.ipa
+          cp bazel-bin/Telegram/Swiftgram.ipa "build/artifacts/$artifact.ipa"
+          echo "IPA_ARTIFACT=$artifact" >> "$GITHUB_ENV"
 
-      - name: Upload simulator build
+      - name: Verify iPhone package
+        if: inputs.target == 'iphone'
+        run: |
+          python3 - <<'PY'
+          import plistlib, zipfile
+          with zipfile.ZipFile('build/artifacts/Swiftgram-iPhone.ipa') as ipa:
+              info = plistlib.loads(ipa.read('Payload/Swiftgram.app/Info.plist'))
+              assert info['DTPlatformName'] == 'iphoneos', info.get('DTPlatformName')
+              assert info['SwiftgramStandaloneInstall'] is True
+              assert info['CFBundleIdentifier'] == 'local.creator.swiftgram'
+              assert not any(name.endswith('embedded.mobileprovision') or '.appex/' in name for name in ipa.namelist())
+          PY
+
+      - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: Swiftgram-simulator
-          path: build/artifacts/Swiftgram-simulator.ipa
+          name: ${{ env.IPA_ARTIFACT }}
+          path: build/artifacts/${{ env.IPA_ARTIFACT }}.ipa
           if-no-files-found: error

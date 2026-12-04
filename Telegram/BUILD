@@ -91,6 +91,16 @@ bool_flag(
 )
 
 bool_flag(
+    name = "standaloneInstall",
+    build_setting_default = False,
+)
+
+config_setting(
+    name = "standaloneInstallSetting",
+    flag_values = {":standaloneInstall": "True"},
+)
+
+bool_flag(
     name = "projectIncludeRelease",
     build_setting_default = False,
     visibility = ["//visibility:public"],
@@ -2080,6 +2090,12 @@ apple_prebuilt_watchos_application(
     tags = ["manual"],
 )
 
+plist_fragment(
+    name = "StandaloneInstallInfoPlist",
+    extension = "plist",
+    template = "<key>SwiftgramStandaloneInstall</key><true/>",
+)
+
 ios_application(
     name = "Swiftgram", # MARK: Swiftgram
     bundle_id = "{telegram_bundle_id}".format(
@@ -2091,14 +2107,20 @@ ios_application(
         ":disableProvisioningProfilesSetting": None,
         "//conditions:default": ":Telegram_xcode_profile" if telegram_use_xcode_managed_codesigning else "@build_configuration//provisioning:Telegram.mobileprovision",
     }),
-    entitlements = ":TelegramEntitlements.entitlements",
+    entitlements = select({
+        ":standaloneInstallSetting": None,
+        "//conditions:default": ":TelegramEntitlements.entitlements",
+    }),
     infoplists = [
         ":TelegramInfoPlist",
         ":BuildNumberInfoPlist",
         ":VersionInfoPlist",
         ":RequiredDeviceCapabilitiesPlist",
         ":UrlTypesInfoPlist",
-    ],
+    ] + select({
+        ":standaloneInstallSetting": [":StandaloneInstallInfoPlist"],
+        "//conditions:default": [],
+    }),
     app_icons = [ ":{}_icon".format(name) for name in composer_icon_folders ],
     alternate_icons = [
         ":{}".format(name) for name in alternate_icon_folders

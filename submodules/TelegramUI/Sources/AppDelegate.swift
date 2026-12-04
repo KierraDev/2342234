@@ -594,12 +594,18 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         
         let baseAppBundleId = Bundle.main.bundleIdentifier!
         let appGroupName = "group.\(baseAppBundleId)"
+        let isStandaloneInstall = sgStandaloneInstall
         NSLog("[SG.Launch] Configuring passcode environment") // MARK: Swiftgram
-        try! PasscodeEnvironment.shared.configure(PasscodeConfiguration(appGroupIdentifier: appGroupName, processRole: .mainApp, biometricKeychainService: walletBiometricKeychainService), privateAccessGroup: {
+        try! PasscodeEnvironment.shared.configure(PasscodeConfiguration(appGroupIdentifier: appGroupName, processRole: .mainApp, biometricKeychainService: walletBiometricKeychainService, usesDefaultKeychainGroup: isStandaloneInstall), privateAccessGroup: {
             BuildConfig.keychainAccessGroup(baseAppBundleId: baseAppBundleId)
         })
         NSLog("[SG.Launch] Resolving app-group container") // MARK: Swiftgram
-        let maybeAppGroupUrl = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName)
+        let maybeAppGroupUrl: URL?
+        if isStandaloneInstall {
+            maybeAppGroupUrl = try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true).appendingPathComponent("SwiftgramStandalone", isDirectory: true)
+        } else {
+            maybeAppGroupUrl = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName)
+        }
         NSLog("[SG.Launch] App-group container resolved: \(maybeAppGroupUrl != nil)") // MARK: Swiftgram
         
         let buildConfig = BuildConfig(baseAppBundleId: baseAppBundleId)
@@ -726,6 +732,15 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         guard let appGroupUrl = maybeAppGroupUrl else {
             self.mainWindow?.presentNative(UIAlertController(title: nil, message: "Error 2", preferredStyle: .alert))
             return true
+        }
+        if isStandaloneInstall {
+            let dataDirectory = URL(fileURLWithPath: rootPathForBasePath(appGroupUrl.path), isDirectory: true)
+            do {
+                try FileManager.default.createDirectory(at: dataDirectory, withIntermediateDirectories: true)
+            } catch {
+                self.mainWindow?.presentNative(UIAlertController(title: nil, message: error.localizedDescription, preferredStyle: .alert))
+                return true
+            }
         }
         
         var isDebugConfiguration = false

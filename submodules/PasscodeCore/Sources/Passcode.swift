@@ -14,12 +14,14 @@ public struct PasscodeConfiguration: Equatable, Sendable {
     public let processRole: ProcessRole
     public let biometricKeychainService: String?
     public let keychainScope: String?
+    public let usesDefaultKeychainGroup: Bool
 
-    public init(appGroupIdentifier: String, processRole: ProcessRole, biometricKeychainService: String? = nil, keychainScope: String? = nil) {
+    public init(appGroupIdentifier: String, processRole: ProcessRole, biometricKeychainService: String? = nil, keychainScope: String? = nil, usesDefaultKeychainGroup: Bool = false) {
         self.appGroupIdentifier = appGroupIdentifier
         self.processRole = processRole
         self.biometricKeychainService = biometricKeychainService
         self.keychainScope = keychainScope
+        self.usesDefaultKeychainGroup = usesDefaultKeychainGroup
     }
 }
 
@@ -67,6 +69,12 @@ public final class PasscodeEnvironment: @unchecked Sendable {
         self.mutex.lock()
         defer { self.mutex.unlock() }
         return self.configuration?.processRole == .mainApp
+    }
+
+    var usesDefaultKeychainGroup: Bool {
+        self.mutex.lock()
+        defer { self.mutex.unlock() }
+        return self.configuration?.usesDefaultKeychainGroup ?? false
     }
 
     public func sharedAccessGroup() throws -> String {
@@ -124,7 +132,9 @@ final class PasscodeKeychain: PasscodeStorage {
             kSecAttrSynchronizable as String: false
         ]
         #if !os(macOS)
-        query[kSecAttrAccessGroup as String] = try account.hasPrefix("biometric.") ? self.environment.privateAccessGroup() : self.environment.sharedAccessGroup()
+        if !self.environment.usesDefaultKeychainGroup {
+            query[kSecAttrAccessGroup as String] = try account.hasPrefix("biometric.") ? self.environment.privateAccessGroup() : self.environment.sharedAccessGroup()
+        }
         #endif
         return query
     }

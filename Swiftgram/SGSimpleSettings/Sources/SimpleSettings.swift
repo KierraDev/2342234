@@ -3,6 +3,8 @@ import SGAppGroupIdentifier
 import SGLogging
 
 let APP_GROUP_IDENTIFIER = sgAppGroupIdentifier()
+public let sgStandaloneInstall = Bundle.main.object(forInfoDictionaryKey: "SwiftgramStandaloneInstall") as? Bool == true
+private let sharedSettingsDefaults: UserDefaults? = sgStandaloneInstall ? .standard : UserDefaults(suiteName: APP_GROUP_IDENTIFIER)
 
 public class SGSimpleSettings {
     
@@ -18,18 +20,18 @@ public class SGSimpleSettings {
         UserDefaults.standard.register(defaults: SGSimpleSettings.defaultValues)
         // Just in case group defaults will be nil
         UserDefaults.standard.register(defaults: SGSimpleSettings.groupDefaultValues)
-        if let groupUserDefaults = UserDefaults(suiteName: APP_GROUP_IDENTIFIER) {
+        if let groupUserDefaults = sharedSettingsDefaults {
             groupUserDefaults.register(defaults: SGSimpleSettings.groupDefaultValues)
         }
     }
     
     private func migrate() {
-        if !Bundle.main.bundlePath.hasSuffix(".appex"), let defaults = UserDefaults(suiteName: APP_GROUP_IDENTIFIER) {
+        if !Bundle.main.bundlePath.hasSuffix(".appex"), let defaults = sharedSettingsDefaults {
             defaults.set(self.sendLargePhotos, forKey: Keys.sendLargePhotos.rawValue)
             defaults.set(self.outgoingPhotoQuality, forKey: Keys.outgoingPhotoQuality.rawValue)
         }
         let showRepostToStoryMigrationKey = "migrated_\(Keys.showRepostToStory.rawValue)"
-        if let groupUserDefaults = UserDefaults(suiteName: APP_GROUP_IDENTIFIER) {
+        if let groupUserDefaults = sharedSettingsDefaults {
             if !groupUserDefaults.bool(forKey: showRepostToStoryMigrationKey) {
                 self.showRepostToStoryV2 = self.showRepostToStory
                 groupUserDefaults.set(true, forKey: showRepostToStoryMigrationKey)
@@ -91,7 +93,7 @@ public class SGSimpleSettings {
     }
     
     public func synchronizeShared() {
-        if let groupUserDefaults = UserDefaults(suiteName: APP_GROUP_IDENTIFIER) {
+        if let groupUserDefaults = sharedSettingsDefaults {
             groupUserDefaults.synchronize()
         }
     }
@@ -388,17 +390,17 @@ public class SGSimpleSettings {
     
     @UserDefault(key: Keys.sendLargePhotos.rawValue)
     public var sendLargePhotos: Bool {
-        didSet { UserDefaults(suiteName: APP_GROUP_IDENTIFIER)?.set(self.sendLargePhotos, forKey: Keys.sendLargePhotos.rawValue) }
+        didSet { sharedSettingsDefaults?.set(self.sendLargePhotos, forKey: Keys.sendLargePhotos.rawValue) }
     }
     
     @UserDefault(key: Keys.outgoingPhotoQuality.rawValue)
     public var outgoingPhotoQuality: Int32 {
-        didSet { UserDefaults(suiteName: APP_GROUP_IDENTIFIER)?.set(self.outgoingPhotoQuality, forKey: Keys.outgoingPhotoQuality.rawValue) }
+        didSet { sharedSettingsDefaults?.set(self.outgoingPhotoQuality, forKey: Keys.outgoingPhotoQuality.rawValue) }
     }
 
     // Read fresh values across processes; extension-local defaults do not contain the app's preferences.
     public var sharePhotoSettings: (sendLargePhotos: Bool, quality: Double) {
-        let defaults = UserDefaults(suiteName: APP_GROUP_IDENTIFIER)
+        let defaults = sharedSettingsDefaults
         let large = defaults?.object(forKey: Keys.sendLargePhotos.rawValue) as? Bool ?? false
         let quality = defaults?.object(forKey: Keys.outgoingPhotoQuality.rawValue) as? NSNumber
         return (large, Double(min(100, max(0, quality?.intValue ?? 70))) / 100.0)
@@ -431,7 +433,7 @@ public class SGSimpleSettings {
     @UserDefault(key: Keys.showRepostToStory.rawValue)
     public var showRepostToStory: Bool
 
-    @UserDefault(key: Keys.showRepostToStoryV2.rawValue, userDefaults: UserDefaults(suiteName: APP_GROUP_IDENTIFIER) ?? .standard)
+    @UserDefault(key: Keys.showRepostToStoryV2.rawValue, userDefaults: sharedSettingsDefaults ?? .standard)
     public var showRepostToStoryV2: Bool
 
     @UserDefault(key: Keys.contextShowRestrict.rawValue)
@@ -564,10 +566,10 @@ public class SGSimpleSettings {
     @UserDefault(key: Keys.videoPIPSwipeDirection.rawValue)
     public var videoPIPSwipeDirection: String
 
-    @UserDefault(key: Keys.legacyNotificationsFix.rawValue, userDefaults: UserDefaults(suiteName: APP_GROUP_IDENTIFIER) ?? .standard)
+    @UserDefault(key: Keys.legacyNotificationsFix.rawValue, userDefaults: sharedSettingsDefaults ?? .standard)
     public var legacyNotificationsFix: Bool
     
-    @UserDefault(key: Keys.status.rawValue, userDefaults: UserDefaults(suiteName: APP_GROUP_IDENTIFIER) ?? .standard)
+    @UserDefault(key: Keys.status.rawValue, userDefaults: sharedSettingsDefaults ?? .standard)
     public var status: Int64
 
     public var ephemeralStatus: Int64 = 1
@@ -581,10 +583,10 @@ public class SGSimpleSettings {
     @UserDefault(key: Keys.sendWithReturnKey.rawValue)
     public var sendWithReturnKey: Bool
     
-    @UserDefault(key: Keys.pinnedMessageNotifications.rawValue, userDefaults: UserDefaults(suiteName: APP_GROUP_IDENTIFIER) ?? .standard)
+    @UserDefault(key: Keys.pinnedMessageNotifications.rawValue, userDefaults: sharedSettingsDefaults ?? .standard)
     public var pinnedMessageNotifications: String
     
-    @UserDefault(key: Keys.mentionsAndRepliesNotifications.rawValue, userDefaults: UserDefaults(suiteName: APP_GROUP_IDENTIFIER) ?? .standard)
+    @UserDefault(key: Keys.mentionsAndRepliesNotifications.rawValue, userDefaults: sharedSettingsDefaults ?? .standard)
     public var mentionsAndRepliesNotifications: String
     
     @UserDefault(key: Keys.primaryUserId.rawValue)
@@ -640,7 +642,7 @@ public class SGSimpleSettings {
     @UserDefault(key: Keys.combinedMediaViewer.rawValue)
     public var combinedMediaViewer: Bool
 
-    @UserDefault(key: Keys.hideAccountInNotifications.rawValue, userDefaults: UserDefaults(suiteName: APP_GROUP_IDENTIFIER) ?? .standard)
+    @UserDefault(key: Keys.hideAccountInNotifications.rawValue, userDefaults: sharedSettingsDefaults ?? .standard)
     public var hideAccountInNotifications: Bool
 }
 

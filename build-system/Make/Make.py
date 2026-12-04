@@ -51,6 +51,7 @@ class BazelCommandLine:
         self.profile_swift = False
         # MARK: Swiftgram
         self.bazel_profile = None
+        self.standalone_install = False
         #
         self.embed_watch_app = False
         self.watch_api_id = None
@@ -316,6 +317,13 @@ class BazelCommandLine:
 
         if self.disable_provisioning_profiles:
             combined_arguments += ['--//Telegram:disableProvisioningProfiles']
+
+        if self.standalone_install:
+            combined_arguments += [
+                '--//Telegram:standaloneInstall',
+                '--//Telegram:disableExtensions',
+                '--features=disable_legacy_signing',
+            ]
 
         combined_arguments += self.common_args
         combined_arguments += self.common_build_args
@@ -666,7 +674,8 @@ def build(bazel, arguments):
     bazel_command_line.set_show_actions(arguments.showActions)
     bazel_command_line.set_enable_sandbox(arguments.sandbox)
     # MARK: Swiftgram
-    if arguments.disableProvisioningProfiles:
+    bazel_command_line.standalone_install = arguments.standaloneInstall
+    if arguments.disableProvisioningProfiles or arguments.standaloneInstall:
         bazel_command_line.set_disable_provisioning_profiles()
     if arguments.bazelProfile is not None:
         bazel_profile_path = os.path.abspath(arguments.bazelProfile)
@@ -1085,6 +1094,11 @@ if __name__ == '__main__':
         action='store_true',
         default=False,
         help='Build without provisioning profiles.',
+    )
+    buildParser.add_argument(
+        '--standaloneInstall',
+        action='store_true',
+        help='Build the main app for signing and installation without shared app capabilities.',
     )
     buildParser.add_argument(
         '--bazelProfile',
