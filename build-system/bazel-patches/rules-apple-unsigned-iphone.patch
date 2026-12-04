@@ -1,0 +1,14 @@
+diff --git a/apple/internal/ios_rules.bzl b/apple/internal/ios_rules.bzl
+--- a/apple/internal/ios_rules.bzl
++++ b/apple/internal/ios_rules.bzl
+@@ -448,7 +448,9 @@ def _ios_application_impl(ctx):
+         ),
+     )
+ 
+-    if platform_prerequisites.platform.is_device:
++    # A device archive with signing disabled receives its profile when it is signed.
++    if platform_prerequisites.platform.is_device and (
++        provisioning_profile or "disable_legacy_signing" not in features):
+         processor_partials.append(
+             partials.provisioning_profile_partial(
+                 actions = actions,

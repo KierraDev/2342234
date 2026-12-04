@@ -39,6 +39,7 @@ jobs:
           build_number=$(( $(git rev-list --count HEAD) + $(cat build_number_offset) ))
           config=build-system/appstore-configuration.json
           if [[ "$BUILD_TARGET" == iphone ]]; then
+            git -C build-system/bazel-rules/rules_apple apply "$GITHUB_WORKSPACE/build-system/bazel-patches/rules-apple-unsigned-iphone.patch"
             config="$RUNNER_TEMP/creator-iphone.json"
             python3 - "$config" <<'PY'
           import json, sys
