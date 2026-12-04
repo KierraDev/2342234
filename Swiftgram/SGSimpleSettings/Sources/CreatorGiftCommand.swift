@@ -29,7 +29,7 @@ public struct CreatorGiftCommand: Equatable {
            let serial = CreatorChatCommand.amount(slugToken[slugToken.index(after: separator)...], maximum: Int64(Int32.max)) {
             collection = slugToken[..<separator]
             number = serial
-            caption = parts.count == 3 ? String(parts[2]) : nil
+            caption = parts.count == 3 ? parts[2].trimmingCharacters(in: .whitespacesAndNewlines) : nil
         } else {
             guard parts.count == 3 else {
                 return nil
@@ -40,7 +40,7 @@ public struct CreatorGiftCommand: Equatable {
             }
             collection = slugToken
             number = serial
-            caption = tail.count == 2 ? String(tail[1]) : nil
+            caption = tail.count == 2 ? tail[1].trimmingCharacters(in: .whitespacesAndNewlines) : nil
         }
 
         let slug = collection.lowercased()
@@ -80,7 +80,7 @@ public enum CreatorChatCommand: Equatable {
         }
         switch parts[1].lowercased() {
         case "stars":
-            return parts.count == 3 ? amount(parts[2], maximum: maximumStars).map(CreatorChatCommand.stars) : nil
+            return parts.count == 3 ? amount(Substring(parts[2].trimmingCharacters(in: .whitespacesAndNewlines)), maximum: maximumStars).map(CreatorChatCommand.stars) : nil
         case "bear" where parts.count == 2:
             return .bear
         default:
@@ -95,13 +95,13 @@ extension CreatorGiftCommand {
         assert(parse("gift plushpepe 1337")?.telegramSlug == "plushpepe-1337")
         assert(parse("gift low-rider-777")?.telegramSlug == "lowrider-777")
         assert(parse("  GIFT   Plush-Pepe  999  \u{43F}\u{440}\u{438}\u{432}\u{435}\u{442}  🌟   ")?.caption == "\u{43F}\u{440}\u{438}\u{432}\u{435}\u{442}  🌟")
-        assert(parse("gift low-rider-777 hello\nworld")?.caption == "hello\nworld")
+        assert(parse("gift low-rider-777  hello\nworld")?.caption == "hello\nworld")
         assert(parse("gift") == nil)
         assert(parse("gift plush--pepe 1337") == nil)
         assert(parse("gift plushpepe 0") == nil)
         assert(parse("gift plushpepe -1") == nil)
         assert(parse("gift plushpepe 2147483648") == nil)
-        assert(CreatorChatCommand.parse("gift stars 100") == .stars(100))
+        assert(CreatorChatCommand.parse("gift stars   100") == .stars(100))
         assert(CreatorChatCommand.parse("gift stars 0") == nil)
         assert(CreatorChatCommand.parse("gift stars 100 extra") == nil)
         assert(CreatorChatCommand.parse(" gift BEAR ") == .bear)
