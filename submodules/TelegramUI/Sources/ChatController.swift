@@ -920,7 +920,8 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                 switch action {
                 case let .starGiftUnique(.unique(gift), _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _):
                     self.chatDisplayNode.dismissInput()
-                    self.push(GiftViewScreen(context: self.context, subject: .uniqueGift(gift, nil)))
+                    let referenceSlug = gift.slug.hasPrefix("creator-preview-bear-") ? CreatorBearCatalog.referenceSlug : nil
+                    self.push(GiftViewScreen(context: self.context, subject: .uniqueGift(gift, nil), creatorReferenceSlug: referenceSlug))
                     return true
                 case .giftStars:
                     self.chatDisplayNode.dismissInput()
@@ -948,7 +949,8 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                         subject: .upgradePreview(bear, previewAttributes, senderName),
                         creatorUpgrade: .init(gift: upgraded, previewAttributes: previewAttributes, commit: {
                             CreatorGiftLedger.upgradeBear(key, variant: variant, accountId: accountId)
-                        })
+                        }),
+                        creatorReferenceSlug: CreatorBearCatalog.referenceSlug
                     ))
                     return true
                 default:

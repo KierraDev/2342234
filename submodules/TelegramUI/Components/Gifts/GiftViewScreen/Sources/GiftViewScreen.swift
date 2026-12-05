@@ -414,6 +414,9 @@ private final class GiftViewSheetContent: CombinedComponent {
         private let getController: () -> ViewController?
         
         private var disposable: Disposable?
+        private var creatorReferenceDisposable: DisposableSet?
+        private(set) var creatorReferenceGift: StarGift.UniqueGift?
+        private(set) var creatorReferenceValue: StarGift.UniqueGift.ValueInfo?
         var initialized = false
         
         var recipientPeerIdPromise = ValuePromise<EnginePeer.Id?>(nil)
@@ -678,6 +681,7 @@ private final class GiftViewSheetContent: CombinedComponent {
         
         deinit {
             self.disposable?.dispose()
+            self.creatorReferenceDisposable?.dispose()
             self.upgradePreviewDisposable.dispose()
             self.upgradePreviewTimer?.invalidate()
             self.upgradeFormDisposable?.dispose()
@@ -687,6 +691,26 @@ private final class GiftViewSheetContent: CombinedComponent {
             self.levelsDisposable.dispose()
             self.starsTopUpOptionsDisposable?.dispose()
             self.giftVariantsDisposable.dispose()
+        }
+
+        func loadCreatorReference(slug: String) {
+            guard self.creatorReferenceDisposable == nil else {
+                return
+            }
+            let disposable = DisposableSet()
+            self.creatorReferenceDisposable = disposable
+            let payments = self.context.engine.payments
+            let gift = payments.getUniqueStarGift(slug: slug)
+            |> map { Optional($0) }
+            |> `catch` { _ -> Signal<StarGift.UniqueGift?, NoError> in .single(nil) }
+            disposable.add((gift |> deliverOnMainQueue).start(next: { [weak self] gift in
+                self?.creatorReferenceGift = gift
+                self?.updated()
+            }))
+            disposable.add((payments.getUniqueStarGiftValueInfo(slug: slug) |> deliverOnMainQueue).start(next: { [weak self] value in
+                self?.creatorReferenceValue = value
+                self?.updated()
+            }))
         }
 
         func openPeer(_ peer: EnginePeer, gifts: Bool = false, profile: Bool = false, dismiss: Bool = true) {
@@ -3176,6 +3200,10 @@ private final class GiftViewSheetContent: CombinedComponent {
             
             let state = context.state
             let subject = state.subject
+            let creatorReferenceSlug = (controller() as? GiftViewScreen)?.creatorReferenceSlug
+            if let creatorReferenceSlug {
+                state.loadCreatorReference(slug: creatorReferenceSlug)
+            }
 
             let canCopyGiftMessageText: Bool
             if case let .message(message) = subject {
@@ -5285,8 +5313,10 @@ private final class GiftViewSheetContent: CombinedComponent {
                         }
                     }
                     
-                    let issuedString = presentationStringsFormattedNumber(uniqueGift.availability.issued, environment.dateTimeFormat.groupingSeparator)
-                    let totalString = presentationStringsFormattedNumber(uniqueGift.availability.total, environment.dateTimeFormat.groupingSeparator)
+                    let referenceAvailability = state.creatorReferenceGift?.availability
+                    let availability = referenceAvailability.flatMap { $0.total > 0 ? $0 : nil } ?? uniqueGift.availability
+                    let issuedString = presentationStringsFormattedNumber(availability.issued, environment.dateTimeFormat.groupingSeparator)
+                    let totalString = presentationStringsFormattedNumber(availability.total, environment.dateTimeFormat.groupingSeparator)
                     tableItems.insert(.init(
                         id: "availability",
                         title: strings.Gift_Unique_Availability,
@@ -5295,7 +5325,24 @@ private final class GiftViewSheetContent: CombinedComponent {
                         )
                     ), at: hasOriginalInfo ? tableItems.count - 1 : tableItems.count)
                     
-                    if let valueAmount = uniqueGift.valueAmount, let valueCurrency = uniqueGift.valueCurrency, !isDismantled {
+                    if creatorReferenceSlug != nil, !isDismantled {
+                        let estimate: String
+                        if let value = state.creatorReferenceValue, value.value > 0, !value.currency.isEmpty {
+                            estimate = "~\(formatCurrencyAmount(value.value, currency: value.currency))"
+                        } else if let gift = state.creatorReferenceGift, let amount = gift.valueAmount, amount > 0,
+                                  let currency = gift.valueCurrency, !currency.isEmpty {
+                            estimate = "~\(formatCurrencyAmount(amount, currency: currency))"
+                        } else {
+                            estimate = "\u{2014}"
+                        }
+                        tableItems.append(.init(
+                            id: "fiatValue",
+                            title: strings.Gift_Unique_Value,
+                            component: AnyComponent(MultilineTextComponent(
+                                text: .plain(NSAttributedString(string: "\(estimate) \u{00B7} Plush Pepe #999", font: tableFont, textColor: tableTextColor))
+                            ))
+                        ))
+                    } else if let valueAmount = uniqueGift.valueAmount, let valueCurrency = uniqueGift.valueCurrency, !isDismantled {
                         tableItems.insert(.init(
                             id: "fiatValue",
                             title: strings.Gift_Unique_Value,
@@ -7010,6 +7057,7 @@ public class GiftViewScreen: ViewControllerComponentContainer {
     }
 
     fileprivate let creatorUpgrade: CreatorUpgrade?
+    fileprivate let creatorReferenceSlug: String?
     fileprivate let customAction: CustomAction?
     
     public var disposed: () -> Void = {}
@@ -7033,7 +7081,8 @@ public class GiftViewScreen: ViewControllerComponentContainer {
         shareStory: ((StarGift.UniqueGift) -> Void)? = nil,
         openChatTheme: (() -> Void)? = nil,
         customAction: CustomAction? = nil,
-        creatorUpgrade: CreatorUpgrade? = nil
+        creatorUpgrade: CreatorUpgrade? = nil,
+        creatorReferenceSlug: String? = nil
     ) {
         self.context = context
         self.subject = subject
@@ -7052,6 +7101,7 @@ public class GiftViewScreen: ViewControllerComponentContainer {
         self.openChatTheme = openChatTheme
         self.customAction = customAction
         self.creatorUpgrade = creatorUpgrade
+        self.creatorReferenceSlug = creatorReferenceSlug
         
         if case let .unique(gift) = subject.arguments?.gift, gift.resellForTonOnly {
             self.balanceCurrency = .ton

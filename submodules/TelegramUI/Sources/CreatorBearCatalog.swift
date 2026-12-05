@@ -3,6 +3,8 @@ import Foundation
 import TelegramCore
 
 struct CreatorBearCatalog {
+    static let referenceSlug = "PlushPepe-999"
+
     private struct Costume {
         let asset: String
         let model: String
@@ -73,7 +75,8 @@ struct CreatorBearCatalog {
             id: -Int64(serial) - 1, giftId: bear.id, title: bear.title ?? "Teddy Bear", number: serial,
             slug: "creator-preview-bear-\(serial)", owner: nil,
             attributes: [self.variants[modelIndex].model, self.variants[patternIndex].pattern, self.variants[backdropIndex].backdrop],
-            availability: .init(issued: 0, total: 0),
+            // Snapshot from t.me/nft/PlushPepe-999, used until the live data arrives.
+            availability: .init(issued: 2_825, total: 2_861),
             giftAddress: nil, resellAmounts: nil, resellForTonOnly: false, releasedBy: nil,
             valueAmount: nil, valueCurrency: nil, valueUsdAmount: nil, flags: [], themePeerId: nil,
             peerColor: nil, hostPeerId: nil, minOfferStars: nil, craftChancePermille: nil
