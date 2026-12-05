@@ -35,6 +35,8 @@ struct CreatorBearCatalog {
     }
 
     private let variants: [Variant]
+    // Keep an older cached model separate from this set of bundled animations.
+    private static let modelRevision: Int64 = 1
 
     var previewAttributes: [StarGift.UniqueGift.Attribute] {
         return self.variants.flatMap { [$0.model, $0.pattern, $0.backdrop] }
@@ -44,7 +46,8 @@ struct CreatorBearCatalog {
         var variants: [Variant] = []
         for (index, costume) in Self.costumes.enumerated() {
             let resourceId = Int64(-8_472_100 - 2 * index)
-            guard let model = Self.file(context: context, named: "creator_bear_\(costume.asset)_model", id: resourceId),
+            let modelResourceId = resourceId - 1_000 * Self.modelRevision
+            guard let model = Self.file(context: context, named: "creator_bear_\(costume.asset)_model", id: modelResourceId),
                   let pattern = Self.file(context: context, named: "creator_bear_\(costume.asset)_pattern", id: resourceId - 1) else {
                 return nil
             }
