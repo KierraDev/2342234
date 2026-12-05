@@ -55,7 +55,12 @@ public struct CreatorGiftLedger: Codable, Equatable {
 
     public static func nextBearVariant(for id: String, accountId: Int64) -> Int {
         let ledger = Self.load(accountId: accountId)
-        return ledger.bearVariant(for: id) ?? ledger.upgradedBears.count
+        if let variant = ledger.bearVariant(for: id) {
+            return variant
+        }
+        // Negative selections use the catalog that adds the New Year costume.
+        let holidaySelections = ledger.upgradedBearVariants?.values.filter { $0 < 0 }.count ?? 0
+        return -holidaySelections - 1
     }
 
     public static func upgradeBear(_ id: String, variant: Int, accountId: Int64) {

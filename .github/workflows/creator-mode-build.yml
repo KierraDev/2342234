@@ -76,7 +76,7 @@ jobs:
           from pathlib import Path
 
           assets = sorted(Path('Telegram/CreatorBearAssets').glob('*.tgs'))
-          assert len(assets) == 12
+          assert len(assets) == 16
           with zipfile.ZipFile(f'build/artifacts/{os.environ["IPA_ARTIFACT"]}.ipa') as ipa:
               for asset in assets:
                   data = ipa.read(f'Payload/Swiftgram.app/{asset.name}')

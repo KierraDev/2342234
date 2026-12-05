@@ -27,7 +27,11 @@ struct CreatorBearCatalog {
         .init(asset: "arcade", model: "Arcade", pattern: "Lightning", backdrop: "Ultraviolet",
               inner: 0x7458AE, outer: 0x3D286F, accent: 0xD6C1FD),
         .init(asset: "berry", model: "Berry", pattern: "Heart", backdrop: "Rose Quartz",
-              inner: 0xBA618F, outer: 0x662951, accent: 0xFFC6DC)
+              inner: 0xBA618F, outer: 0x662951, accent: 0xFFC6DC),
+        .init(asset: "new_year", model: "New Year", pattern: "Bell", backdrop: "Evergreen",
+              inner: 0x426F63, outer: 0x16383B, accent: 0xE3D0A0),
+        .init(asset: "123", model: "123", pattern: "Palm", backdrop: "Neon Sunset",
+              inner: 0x9B5E92, outer: 0x462B65, accent: 0xFFD8B6)
     ]
 
     private struct Variant {
@@ -37,6 +41,7 @@ struct CreatorBearCatalog {
     }
 
     private let variants: [Variant]
+    private static let legacyCostumeCount = 6
     // Keep an older cached model separate from this set of bundled animations.
     private static let modelRevision: Int64 = 1
 
@@ -48,9 +53,12 @@ struct CreatorBearCatalog {
         var variants: [Variant] = []
         for (index, costume) in Self.costumes.enumerated() {
             let resourceId = Int64(-8_472_100 - 2 * index)
-            let modelResourceId = resourceId - 1_000 * Self.modelRevision
-            guard let model = Self.file(context: context, named: "creator_bear_\(costume.asset)_model", id: modelResourceId),
-                  let pattern = Self.file(context: context, named: "creator_bear_\(costume.asset)_pattern", id: resourceId - 1) else {
+            let revision = costume.asset == "new_year" ? Self.modelRevision + 7 : Self.modelRevision
+            let modelResourceId = resourceId - 1_000 * revision
+            let patternResourceId = costume.asset == "new_year" ? modelResourceId - 1 : resourceId - 1
+            let modelName = costume.asset == "123" ? costume.asset : "creator_bear_\(costume.asset)_model"
+            guard let model = Self.file(context: context, named: modelName, id: modelResourceId),
+                  let pattern = Self.file(context: context, named: "creator_bear_\(costume.asset)_pattern", id: patternResourceId) else {
                 return nil
             }
             variants.append(Variant(
@@ -65,9 +73,12 @@ struct CreatorBearCatalog {
     }
 
     func gift(_ bear: StarGift.Gift, id: EngineMessage.Id, variant: Int) -> StarGift.UniqueGift {
-        let count = self.variants.count
-        let modelIndex = variant % count
-        let cycle = variant / count
+        let isHolidayCatalog = variant < 0
+        // Earlier selections retain the combinations from the six-costume catalog.
+        let count = isHolidayCatalog ? self.variants.count : Self.legacyCostumeCount
+        let ordinal = isHolidayCatalog ? -(variant + 1) + Self.legacyCostumeCount : variant
+        let modelIndex = ordinal % count
+        let cycle = ordinal / count
         let patternIndex = (modelIndex + cycle % count) % count
         let backdropIndex = (modelIndex + cycle / count % count) % count
         let serial = Int32(clamping: id.id.magnitude)

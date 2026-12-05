@@ -39,6 +39,11 @@ def path(points, closed=True):
     return {"ty": "sh", "ks": static({"i": handles, "o": handles, "v": points, "c": closed})}
 
 
+def curved_path(vertices):
+    points, incoming, outgoing = zip(*vertices)
+    return {"ty": "sh", "ks": static({"i": incoming, "o": outgoing, "v": points, "c": True})}
+
+
 def polygon(points, fill, border=None):
     return group(path(points), fill, border)
 
@@ -247,6 +252,131 @@ JADE = ("123C3A", "3B887C", "ABE7BB")
 NAVY = ("121429", "2A345E", "6575A3")
 VIOLET = ("211940", "5E479B", "BDB4FF")
 PINK = ("501943", "B95284", "FFD7E1")
+SANTA_RED = ("63192C", "C73649", "FA8A80")
+FROST = ("8AB3BF", "E4EBE4", "FFF8E7")
+
+
+def looping_keys(value, *, shape=False):
+    return {"a": 1, "k": [
+        {"t": frame, "s": [value(frame)] if shape else value(frame),
+         "i": {"x": [0.67], "y": [0.67]}, "o": {"x": [0.33], "y": [0.33]}}
+        for frame in range(0, 181, 5)
+    ]}
+
+
+def hat_wind(frame, delay=0):
+    phase = (frame - delay) * 2 * math.pi / 180
+    return (8 * math.sin(phase * 2) + 17 * math.sin(phase * 4 - 0.62),
+            7 * math.sin(phase * 3 + 0.4) + 14 * math.sin(phase * 5 - 1.10))
+
+
+def bend_hat(shape):
+    original = shape["ks"]["k"]
+
+    def bend(frame):
+        wind_x, wind_y = hat_wind(frame)
+        vertices = []
+        for x, y in original["v"]:
+            distance = max(0, min(1, (x + 30) / 149)) ** 1.65
+            free_edge = max(0, min(1, (-y - 158) / 37))
+            factor = distance * free_edge
+            vertices.append([round(x + wind_x * factor, 2), round(y + wind_y * factor, 2)])
+        return {**original, "v": vertices}
+
+    shape["ks"] = looping_keys(bend, shape=True)
+    return shape
+
+
+def motion_group(shapes, pivot, *, translation=None, rotation=None):
+    pose = transform()
+    pose["a"] = static([*pivot, 0])
+    pose["p"] = static([*pivot, 0])
+    if translation:
+        pose["p"] = looping_keys(lambda frame: [
+            round(origin + offset, 2) for origin, offset in zip([*pivot, 0], [*translation(frame), 0])
+        ])
+    if rotation:
+        pose["r"] = looping_keys(lambda frame: [round(rotation(frame), 2)])
+    return {"ty": "gr", "it": [*reversed(shapes), {"ty": "tr", **pose}]}
+
+
+def new_year_hat():
+    # A bent velvet crown, with the tip tucked behind the pompom.
+    velvet = curved_path([
+        ((-91, -159), (4, 17), (4, -22)),
+        ((-64, -210), (-14, 14), (18, -16)),
+        ((-12, -232), (-21, 0), (26, -1)),
+        ((52, -221), (-21, -8), (20, 7)),
+        ((95, -205), (-12, -1), (12, 0)),
+        ((119, -190), (0, -12), (-3, 10)),
+        ((80, -183), (19, 3), (-11, -1)),
+        ((68, -158), (8, -9), (-22, 6)),
+    ])
+    fold = curved_path([
+        ((20, -217), (-14, 0), (15, 2)),
+        ((74, -197), (-12, -5), (10, 4)),
+        ((106, -192), (-12, 0), (-10, 6)),
+        ((78, -183), (8, 1), (-18, -1)),
+        ((38, -198), (12, 6), (-10, -5)),
+    ])
+    return [
+        gradient(bend_hat(velvet), [-72, -223], [82, -145],
+                 [(0, "FFA299"), (0.28, "DC4A53"), (0.6, "A72542"), (0.79, "D64D64"), (1, "591B36")]),
+        gradient(bend_hat(fold), [42, -219], [76, -174],
+                 [(0, "F26365"), (0.55, "BE3047"), (1, "761B38")], opacity=92),
+        line([[-65,-196],[-51,-211],[-28,-221],[-9,-223]], "FFB2A2", 3),
+        line([[-67,-189],[-56,-195],[-49,-199]], "FDD2A9", 2),
+        *[polygon(stars(x,y,radius,radius*0.36,4),"FFD5B0")
+          for x,y,radius in [(-42,-205,6),(-25,-213,4),(-10,-205,7),(4,-216,3)]],
+        motion_group([
+            dome(114,-189,49,44,FROST),
+            dome(99,-190,23,21,FROST), dome(116,-202,22,17,FROST),
+            dome(127,-182,18,19,FROST), dome(119,-177,21,17,FROST),
+            glint(123,-198,11,122),
+        ], (113,-190), translation=lambda frame: hat_wind(frame, delay=2),
+           rotation=lambda frame: 23 * math.sin((frame - 3) * math.pi / 30)),
+        *bevel_panel(-6,-157,180,39,16,FROST),
+        oval(-56,-153,47,19,"F9F4DF"), oval(-19,-151,45,20,"F8EEDD"),
+        oval(21,-151,46,19,"FCF7E8"), oval(55,-153,42,18,"F5EEDE"),
+        dome(-67,-159,27,26,FROST), dome(70,-159,22,26,FROST),
+        dome(54,-158,27,25,GOLD),
+        polygon(stars(54,-159,9,3.8,5),"FFF0B7"),
+    ]
+
+
+def new_year_coat():
+    coat = curved_path([
+        ((-69, 21), (0, 16), (12, -10)),
+        ((-32, 18), (-14, -4), (13, 16)),
+        ((3, 35), (-11, -5), (14, -6)),
+        ((50, 16), (-13, -2), (9, 0)),
+        ((69, 19), (-6, -6), (9, 29)),
+        ((77, 132), (10, -32), (-11, 12)),
+        ((4, 153), (24, 0), (-26, 0)),
+        ((-74, 133), (9, 8), (-9, -38)),
+    ])
+    return [
+        gradient(coat, [-61, 22], [83, 163],
+                 [(0, "FA7D70"), (0.35, "D83A4F"), (0.71, "A9233C"), (1, "5D192D")]),
+        line([[-63,40],[-61,76],[-65,115]], "F77772", 5),
+        *bevel_panel(4,79,22,123,9,FROST),
+        dome(0,27,125,43,FROST),
+        *bevel_panel(4,110,146,26,10,("2A1728","4B293A","895064")),
+        *bevel_panel(5,107,48,38,7,GOLD),
+        *bevel_panel(5,107,27,18,5,("482236","5C2C42","8A5361")),
+        *gem(5,105,10,GOLD),
+        dome(5,65,21,24,GOLD), dome(5,42,20,19,GOLD),
+        *[line([[x,130],[x+2,137]],"F6937E",2) for x in range(-47,51,9)],
+        polygon([[-37,39],[-50,29],[-56,35],[-50,26],[-43,28],[-39,20],[-36,33]],"2C8267"),
+        polygon([[-37,39],[-26,27],[-23,34],[-31,36],[-28,43]],"69BC8B"),
+        dome(-38,37,12,12,RUBY), dome(-29,39,10,10,RUBY),
+        motion_group([
+            line([[47,34],[49,45],[55,52]],"DDAB62",3),
+            dome(56,60,24,24,GOLD),
+            line([[51,63],[61,64]],"80513D",2),
+            dome(56,69,8,7,GOLD),
+        ], (47,34), rotation=lambda frame: 24 * math.sin((frame - 5) * math.pi / 30)),
+    ]
 
 
 OUTFITS = {
@@ -357,6 +487,13 @@ OUTFITS = {
         dome(0,97,17,18,GOLD), dome(0,123,14,15,GOLD),
     ], [oval(-63,-50,134,148,WHITE), oval(63,-50,134,148,WHITE),
         polygon([[-126,-20],[0,134],[126,-20],[0,-50]],WHITE)]),
+    "new_year": (0.028, 0.87, new_year_hat(), new_year_coat(), [
+        polygon([[0,-148],[51,-65],[28,-66],[86,19],[52,17],[118,103],[-118,103],
+                 [-52,17],[-86,19],[-28,-66],[-51,-65]], WHITE),
+        rectangle(0, 119, 43, 42, 4, WHITE),
+        polygon(stars(-130,-76,25,9,4), WHITE),
+        polygon(stars(129,-45,27,10,4), WHITE),
+    ]),
 }
 
 REFLECTIONS = {
@@ -366,6 +503,7 @@ REFLECTIONS = {
     "alpine": ((42, -227, 10, 54), (-48, -170, 9, 123)),
     "arcade": ((10, -183, 15, 47), (91, -164, 12, 133)),
     "berry": ((-46, -173, 12, 60), (45, -207, 10, 130)),
+    "new_year": ((56, -166, 12, 52),),
 }
 
 
@@ -376,7 +514,197 @@ def write_tgs(destination, animation):
     destination.write_bytes(data)
 
 
-def generate(source, destination):
+def bell_profile(x, y, scale=1):
+    points = [
+        ((-19,9), (3,1), (-3,-4)), ((-15,2), (-2,4), (5,-6)),
+        ((-11,-9), (0,5), (1,-8)), ((0,-18), (-6,0), (6,0)),
+        ((11,-9), (-1,-8), (0,5)), ((15,2), (-5,-6), (2,4)),
+        ((19,9), (3,-4), (-3,1)), ((0,13), (11,0), (-11,0)),
+    ]
+    return curved_path([
+        ((x + px * scale, y + py * scale), (ix * scale, iy * scale), (ox * scale, oy * scale))
+        for (px, py), (ix, iy), (ox, oy) in points
+    ])
+
+
+def winter_bell_pattern():
+    bell = layer(1, "Bell silhouette", [
+        group(bell_profile(0, 0, 6), WHITE),
+        oval(0, 92, 54, 59, WHITE),
+        ring(0, -117, 41, 47, WHITE, 14),
+        polygon(stars(104,-89,26,10,4), WHITE),
+    ], 60)
+    bell["ks"]["p"] = static([256, 256, 0])
+    return {"v": "5.5.2", "fr": 60, "ip": 0, "op": 60, "w": 512, "h": 512,
+            "ddd": 0, "assets": [], "layers": [bell]}
+
+
+def grade_holiday_hat(shapes):
+    """Match the original cap to cranberry velvet and ivory fur."""
+    def grade(values, offset):
+        r, g, b = values[offset:offset+3]
+        if r > 0.4 and g < 0.30 and b < 0.19:
+            lightness = min(1, (r - 0.40) / 0.60)
+            rgb = color(blend("421926", "E34D64", lightness))
+        elif min(r,g,b) > 0.48 and max(r,g,b) - min(r,g,b) < 0.13:
+            rgb = [min(1,r*1.04+0.025), min(1,g*0.99+0.014), b*0.88+0.013]
+        else:
+            return
+        values[offset:offset+3] = [round(channel,4) for channel in rgb]
+
+    for shape in shapes:
+        if shape.get("ty") == "gr":
+            grade_holiday_hat(shape["it"])
+        elif shape.get("ty") in ("fl", "st") and shape["c"]["a"] == 0:
+            grade(shape["c"]["k"], 0)
+        elif shape.get("ty") == "gf" and shape["g"]["k"]["a"] == 0:
+            for offset in range(1, shape["g"]["p"] * 4, 4):
+                grade(shape["g"]["k"]["k"], offset)
+
+
+def evergreen_wreath():
+    tilt = -math.pi / 10
+
+    def neck_point(angle, radius=1):
+        x, y = 81 * radius * math.cos(angle), 44 * radius * math.sin(angle)
+        return (round(x * math.cos(tilt) - y * math.sin(tilt), 2),
+                round(17 + x * math.sin(tilt) + y * math.cos(tilt), 2))
+
+    def ornament(shapes, position, angle, scale=100):
+        item = motion_group(shapes, (0,0))
+        item["it"][-1]["p"] = static([*position,0])
+        item["it"][-1]["r"] = static(angle)
+        item["it"][-1]["s"] = static([scale,scale,100])
+        return item
+
+    # Rounded branches use the same broad shading and heavy edge as the bear.
+    sprig = curved_path([
+        ((-4,0), (0,8), (0,-8)), ((11,-10), (-5,1), (2,-6)),
+        ((28,-19), (-7,-2), (7,2)), ((31,-9), (4,-4), (7,-3)),
+        ((50,-6), (-3,-6), (5,8)), ((39,9), (9,-2), (-4,0)),
+        ((34,18), (6,-3), (-8,4)), ((13,13), (6,3), (-9,-1)),
+    ])
+    greens = [
+        ("1A4D41", "297D63", "56AE7F", "9BE1A1"),
+        ("205743", "358457", "6BB66C", "A8DC82"),
+        ("1A504C", "2A8077", "4BAC91", "8BD4AE"),
+    ]
+    spine = [neck_point(2 * math.pi * index / 32) for index in range(32)]
+    shapes = [
+        outline(path([[x+2,y+5] for x,y in spine]), "514229", 35),
+        outline(path(spine), "19483D", 36),
+        outline(path([neck_point(2 * math.pi * index / 32, 0.94) for index in range(32)]),
+                "38885F", 24),
+    ]
+    for radius, turn, scale in [(0.88, 125, 78), (1.03, 49, 100)]:
+        for index in range(13):
+            angle = 2 * math.pi * (index + radius) / 13
+            root = neck_point(angle, radius)
+            outer = neck_point(angle, radius + 0.1)
+            direction = math.degrees(math.atan2(outer[1] - root[1], outer[0] - root[0]))
+            edge, shade, mid, light = greens[index % len(greens)]
+            shapes.append(ornament([
+                outline(sprig, edge, 4.5),
+                gradient(sprig, [20,-16], [27,18], [(0, light), (0.32, mid), (0.79, shade), (1, edge)]),
+                line([[6,2],[20,1],[32,-2],[43,-3]], shade, 2.4),
+                line([[15,-8],[20,-12],[25,-12]], light, 2.8),
+            ], root, direction + turn + (index % 3 - 1) * 11, scale + index % 4 * 3))
+
+    cone = curved_path([
+        ((0,-17), (-7,0), (7,0)), ((13,-1), (-1,-8), (1,7)),
+        ((-1,18), (9,0), (-8,0)), ((-13,1), (0,8), (0,-8)),
+    ])
+    scale_face = curved_path([
+        ((-11,-2), (0,4), (1,-4)), ((0,-4), (-6,-4), (6,-4)),
+        ((11,-2), (-1,-4), (0,4)), ((0,6), (6,-1), (-6,-1)),
+    ])
+    scales = [
+        outline(cone, "543021", 3.8),
+        gradient(cone, [-10,-14], [11,16], [(0,"D1975E"), (0.45,"A96941"), (1,"663A2B")]),
+    ]
+    for offset, size in [(8,73), (1,100), (-7,82)]:
+        scales.append(ornament([
+            outline(scale_face, "783F2B", 2.5),
+            gradient(scale_face, [-4,-6], [3,6], [(0,"FFD78B"), (0.55,"D28A50"), (1,"A35534")]),
+            line([[-7,-2],[-3,0]], "FFE2AB", 2),
+        ], (0,offset), 0, size))
+
+    for angle, turn in [(0.17,-40),(0.96,19),(1.87,-18),(2.62,-41),(3.3,25),(5.15,32)]:
+        shapes.append(ornament(scales, neck_point(angle, 1.17), turn, 110))
+    for angle in (0.53,1.34,2.25,2.92,3.8,4.52,5.63):
+        x, y = neck_point(angle, 1.2)
+        shapes.extend([
+            oval(x+3,y+1,19,13,"713243"),
+            dome(x+5,y+1,12,12,("87253D","D8475A","FFADB2")),
+            dome(x-4,y-4,15,15,("93233C","E6445C","FF9C9C")),
+            oval(x-6,y-7,4.5,2.8,"FFE1CF"),
+        ])
+    return shapes
+
+
+def polish_imported_new_year(source):
+    animation = json.loads(gzip.decompress(source.read_bytes()))
+    layers = animation["layers"]
+    parents = {item["ind"]: item.get("parent") for item in layers}
+    if (parents.get(1), parents.get(6), parents.get(17), parents.get(20),
+        animation["w"], animation["h"], animation["fr"]) != (3, 17, 20, 7, 512, 512, 60):
+        raise ValueError("Unexpected layers in the supplied New Year animation")
+
+    for item in layers:
+        if item["ind"] in (1, 2, 3, 4, 5, 6):
+            grade_holiday_hat(item["shapes"])
+
+    bell = motion_group([
+        ring(4,47,10,15,"E0A64E",2.5),
+        dome(4,81,12,12,GOLD),
+        gradient(bell_profile(4,65,1.30), [-14,44], [29,83],
+                 [(0, "FFF4BD"), (0.25, "E8AE4D"), (0.56, "925426"), (0.76, "F8C660"), (1, "A6692C")]),
+        line([[-14,75],[-4,79],[10,79],[24,75]], "FFE09D", 3.2),
+        line([[-9,66],[-7,57],[-2,50]], "FFF1BE", 2),
+        polygon(stars(8,64,7,2.4,4), "FFE09A"),
+        glint(-5,57,13,112),
+    ], (4,43), rotation=lambda frame: 20 * math.sin((frame - 2) * math.pi / 30))
+    bell["it"][-1]["p"] = static([14,71,0])
+    bell["it"][-1]["s"] = static([64,64,100])
+    wreath_shapes = [*evergreen_wreath(), bell]
+
+    decorations = [
+        line([[143,95],[155,79],[174,70]],"F08088",2.3),
+        polygon(stars(176,69,6.2,2.2,4),"FFE0A8"),
+        polygon(stars(191,67,3.8,1.5,4),"F3C995"),
+        glint(175,68,9,47),
+    ]
+    layers.insert(next(i for i, item in enumerate(layers) if item["ind"] == 2),
+                  layer(104, "Velvet seam", decorations, animation["op"], parent=6))
+    layers.insert(next(i for i, item in enumerate(layers) if item["ind"] == 20),
+                  layer(105, "Tilted pine wreath and bell", wreath_shapes, animation["op"], parent=20))
+    framing = layer(106, "Framing", [], animation["op"])
+    framing["ty"] = 3
+    del framing["shapes"]
+    framing["ks"]["a"] = static([256, 256, 0])
+    framing["ks"]["p"] = static([256, 256, 0])
+    framing["ks"]["s"] = static([93, 93, 100])
+    for item in layers:
+        if "parent" not in item:
+            item["parent"] = 106
+    layers.insert(0, framing)
+    return animation
+
+
+def extra_bear_pattern():
+    palm = layer(1, "Palm silhouette", [
+        polygon([[-34,145],[-10,32],[-20,-18],[6,-20],[16,38],[1,147]], WHITE),
+        polygon([[3,-17],[-119,-41],[-143,-70],[-99,-97],[-42,-90],[-5,-51],
+                 [-28,-109],[11,-155],[45,-123],[55,-85],[22,-37],[71,-78],
+                 [120,-73],[150,-37],[114,-38],[74,-25],[18,-12]], WHITE),
+        polygon(stars(103,-117,21,8,4), WHITE),
+    ], 60)
+    palm["ks"]["p"] = static([256, 256, 0])
+    return {"v": "5.5.2", "fr": 60, "ip": 0, "op": 60, "w": 512, "h": 512,
+            "ddd": 0, "assets": [], "layers": [palm]}
+
+
+def generate(source, destination, new_year_source=None, extra_source=None):
     base = json.loads(gzip.decompress(source.read_bytes()))
     parents = {item["ind"]: item.get("nm") for item in base["layers"]}
     if (parents.get(9), parents.get(12), base["w"], base["h"]) != ("Head", "Body", 512, 512):
@@ -400,11 +728,23 @@ def generate(source, destination):
             "v": base["v"], "fr": 60, "ip": 0, "op": 60, "w": 512, "h": 512,
             "ddd": 0, "assets": [], "layers": [pattern],
         })
+    if new_year_source:
+        write_tgs(destination / "creator_bear_new_year_model.tgs", polish_imported_new_year(new_year_source))
+        write_tgs(destination / "creator_bear_new_year_pattern.tgs", winter_bell_pattern())
+    if extra_source:
+        data = extra_source.read_bytes()
+        animation = json.loads(gzip.decompress(data))
+        if len(data) > 65536 or (animation["w"], animation["h"], animation["fr"]) != (512, 512, 60):
+            raise ValueError("123.tgs does not meet the bundled sticker requirements")
+        (destination / "123.tgs").write_bytes(data)
+        write_tgs(destination / "creator_bear_123_pattern.tgs", extra_bear_pattern())
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
     parser.add_argument("destination", type=Path)
+    parser.add_argument("--new-year-source", type=Path)
+    parser.add_argument("--extra-source", type=Path)
     args = parser.parse_args()
-    generate(args.source, args.destination)
+    generate(args.source, args.destination, args.new_year_source, args.extra_source)
