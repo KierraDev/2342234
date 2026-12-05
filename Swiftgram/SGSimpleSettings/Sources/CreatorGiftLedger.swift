@@ -53,14 +53,21 @@ public struct CreatorGiftLedger: Codable, Equatable {
         return self.upgradedBearVariants?[id]
     }
 
+    public static let grinchCatalogVariantStart = Int.min
+
+    public static func usesGrinchCatalog(variant: Int) -> Bool {
+        return variant <= Int.min / 2
+    }
+
     public static func nextBearVariant(for id: String, accountId: Int64) -> Int {
         let ledger = Self.load(accountId: accountId)
         if let variant = ledger.bearVariant(for: id) {
             return variant
         }
-        // Negative selections use the catalog that adds the New Year costume.
-        let holidaySelections = ledger.upgradedBearVariants?.values.filter { $0 < 0 }.count ?? 0
-        return -holidaySelections - 1
+        let grinchCatalogSelections = ledger.upgradedBearVariants?.values.filter {
+            Self.usesGrinchCatalog(variant: $0)
+        }.count ?? 0
+        return Self.grinchCatalogVariantStart + grinchCatalogSelections
     }
 
     public static func upgradeBear(_ id: String, variant: Int, accountId: Int64) {

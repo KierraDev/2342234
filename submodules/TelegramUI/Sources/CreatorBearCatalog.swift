@@ -1,5 +1,6 @@
 import AccountContext
 import Foundation
+import SGSimpleSettings
 import TelegramCore
 
 struct CreatorBearCatalog {
@@ -31,7 +32,9 @@ struct CreatorBearCatalog {
         .init(asset: "new_year", model: "New Year", pattern: "Bell", backdrop: "Evergreen",
               inner: 0x426F63, outer: 0x16383B, accent: 0xE3D0A0),
         .init(asset: "123", model: "123", pattern: "Palm", backdrop: "Neon Sunset",
-              inner: 0x9B5E92, outer: 0x462B65, accent: 0xFFD8B6)
+              inner: 0x9B5E92, outer: 0x462B65, accent: 0xFFD8B6),
+        .init(asset: "grinch", model: "Grinch", pattern: "Snow Flurries", backdrop: "Winter Night",
+              inner: 0x343A36, outer: 0x212623, accent: 0xDBE9E4)
     ]
 
     private struct Variant {
@@ -42,6 +45,7 @@ struct CreatorBearCatalog {
 
     private let variants: [Variant]
     private static let legacyCostumeCount = 6
+    private static let holidayCostumeCount = 8
     // Keep an older cached model separate from this set of bundled animations.
     private static let modelRevision: Int64 = 1
 
@@ -73,10 +77,18 @@ struct CreatorBearCatalog {
     }
 
     func gift(_ bear: StarGift.Gift, id: EngineMessage.Id, variant: Int) -> StarGift.UniqueGift {
-        let isHolidayCatalog = variant < 0
-        // Earlier selections retain the combinations from the six-costume catalog.
-        let count = isHolidayCatalog ? self.variants.count : Self.legacyCostumeCount
-        let ordinal = isHolidayCatalog ? -(variant + 1) + Self.legacyCostumeCount : variant
+        let count: Int
+        let ordinal: Int
+        if CreatorGiftLedger.usesGrinchCatalog(variant: variant) {
+            count = self.variants.count
+            ordinal = (variant - CreatorGiftLedger.grinchCatalogVariantStart) + Self.holidayCostumeCount
+        } else if variant < 0 {
+            count = Self.holidayCostumeCount
+            ordinal = -(variant + 1) + Self.legacyCostumeCount
+        } else {
+            count = Self.legacyCostumeCount
+            ordinal = variant
+        }
         let modelIndex = ordinal % count
         let cycle = ordinal / count
         let patternIndex = (modelIndex + cycle % count) % count
