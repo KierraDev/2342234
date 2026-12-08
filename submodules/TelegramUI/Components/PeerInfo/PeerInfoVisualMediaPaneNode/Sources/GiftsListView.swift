@@ -21,6 +21,8 @@ import PeerInfoPaneNode
 import GiftItemComponent
 import PlainButtonComponent
 import GiftViewScreen
+import PresentationDataUtils
+import PromptUI
 import SolidRoundedButtonNode
 import UndoUI
 import LottieComponent
@@ -39,6 +41,7 @@ final class GiftsListView: UIView {
     private let remainingSelectionCount: Int32
     
     private var dataDisposable: Disposable?
+    private let creatorCraftLookup = MetaDisposable()
         
     weak var parentController: ViewController?
         
@@ -171,9 +174,13 @@ final class GiftsListView: UIView {
             let timestamp = DateFormatter.localizedString(from: date, dateStyle: .short, timeStyle: .short)
             let name = material.product.text?.components(separatedBy: .newlines).first ?? strings.Notification_Gift
             return ActionSheetButtonItem(title: "\(name.prefix(48)) · \(timestamp)", color: .accent, action: { [weak self, weak sheet] in
-                sheet?.dismissAnimated()
-                guard let self, let screen = gift.makeScreen(context: self.context, consuming: material) else { return }
-                self.parentController?.push(screen)
+                guard let sheet else { return }
+                sheet.dismissed = { [weak self] _ in
+                    Queue.mainQueue().justDispatch {
+                        self?.requestCreatorCraftTarget(for: gift, consuming: material, presentationData: presentationData)
+                    }
+                }
+                sheet.dismissAnimated()
             })
         }
         sheet.setItemGroups([
@@ -184,6 +191,36 @@ final class GiftsListView: UIView {
                 })
             ])
         ])
+    }
+
+    private func requestCreatorCraftTarget(for gift: CreatorProfileGift, consuming material: CreatorProfileGift, presentationData: PresentationData) {
+        let strings = presentationData.strings
+        let prompt = promptController(
+            context: self.context,
+            text: strings.Gift_Craft_Select_Title,
+            titleFont: .bold,
+            value: "",
+            placeholder: "t.me/nft/LowRider-777",
+            characterLimit: 160,
+            apply: { [weak self] input in
+                guard let self, let input else { return }
+                self.creatorCraftLookup.set((CreatorCollectibleGift.craftTarget(context: self.context, input: input)
+                |> deliverOnMainQueue).start(next: { [weak self] target in
+                    guard let self, let parentController = self.parentController else { return }
+                    guard let target, let screen = gift.makeScreen(context: self.context, craft: (material, target)) else {
+                        let alert = textAlertController(context: self.context, title: nil, text: strings.Gift_Craft_Error_NotAvailable, actions: [
+                            TextAlertAction(type: .defaultAction, title: strings.Common_OK, action: { [weak self] in
+                                self?.requestCreatorCraftTarget(for: gift, consuming: material, presentationData: presentationData)
+                            })
+                        ])
+                        parentController.present(alert, in: .window(.root))
+                        return
+                    }
+                    parentController.push(screen)
+                }))
+            }
+        )
+        self.parentController?.present(prompt, in: .window(.root))
     }
     
     init(context: AccountContext, peerId: EnginePeer.Id, profileGifts: ProfileGiftsContext, giftsCollections: ProfileGiftsCollectionsContext?, canSelect: Bool, ignoreCollection: Int32? = nil, remainingSelectionCount: Int32 = 0) {
@@ -372,6 +409,7 @@ final class GiftsListView: UIView {
     
     deinit {
         self.dataDisposable?.dispose()
+        self.creatorCraftLookup.dispose()
     }
         
     func item(at point: CGPoint) -> (AnyHashable, ComponentView<Empty>)? {

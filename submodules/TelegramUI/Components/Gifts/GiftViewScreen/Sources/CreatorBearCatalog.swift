@@ -155,7 +155,9 @@ public struct CreatorProfileGift {
             let decoder = JSONDecoder()
             return ledger.profileGifts.compactMap { record in
                 guard var gift = try? decoder.decode(StarGift.self, from: record.giftData) else { return nil }
-                if ledger.upgradedBears.contains(record.key), case let .generic(bear) = gift {
+                if let craftedGift = CreatorCollectibleGift.savedCraftResult(ledger: ledger, key: record.key) {
+                    gift = .unique(craftedGift)
+                } else if ledger.upgradedBears.contains(record.key), case let .generic(bear) = gift {
                     if catalog == nil {
                         catalog = CreatorBearCatalog(context: context)
                     }
@@ -187,25 +189,33 @@ public struct CreatorProfileGift {
         |> distinctUntilChanged
     }
 
-    public func makeScreen(context: AccountContext, consuming material: CreatorProfileGift? = nil) -> GiftViewScreen? {
+    public func makeScreen(context: AccountContext, craft: (material: CreatorProfileGift, gift: StarGift.UniqueGift)? = nil) -> GiftViewScreen? {
         switch self.product.gift {
         case let .unique(gift):
             return GiftViewScreen(context: context, subject: .uniqueGift(gift, nil))
         case let .generic(bear):
-            guard self.product.canUpgrade, let catalog = CreatorBearCatalog(context: context) else { return nil }
+            guard self.product.canUpgrade else { return nil }
             let accountId = context.account.peerId.id._internalGetInt64Value()
             let variant = CreatorGiftLedger.nextBearVariant(for: self.key, accountId: accountId)
-            let gift = catalog.gift(bear, id: Self.messageId(self.record), variant: variant, crafted: material != nil)
+            if let craft {
+                guard let result = try? JSONEncoder().encode(craft.gift) else { return nil }
+                let attributes = craft.gift.attributes
+                return GiftViewScreen(
+                    context: context,
+                    subject: .upgradePreview(bear, attributes, self.record.senderName),
+                    creatorUpgrade: .init(gift: craft.gift, previewAttributes: attributes, isCraft: true, commit: {
+                        CreatorGiftLedger.craftBear(self.key, consuming: craft.material.key, variant: variant, result: result, accountId: accountId)
+                    })
+                )
+            }
+            guard let catalog = CreatorBearCatalog(context: context) else { return nil }
+            let gift = catalog.gift(bear, id: Self.messageId(self.record), variant: variant)
             let attributes = catalog.previewAttributes
             return GiftViewScreen(
                 context: context,
                 subject: .upgradePreview(bear, attributes, self.record.senderName),
-                creatorUpgrade: .init(gift: gift, previewAttributes: attributes, isCraft: material != nil, commit: {
-                    if let material {
-                        return CreatorGiftLedger.craftBear(self.key, consuming: material.key, variant: variant, accountId: accountId)
-                    } else {
-                        return CreatorGiftLedger.upgradeBear(self.key, variant: variant, accountId: accountId)
-                    }
+                creatorUpgrade: .init(gift: gift, previewAttributes: attributes, commit: {
+                    CreatorGiftLedger.upgradeBear(self.key, variant: variant, accountId: accountId)
                 }),
                 creatorReferenceSlug: CreatorBearCatalog.referenceSlug
             )

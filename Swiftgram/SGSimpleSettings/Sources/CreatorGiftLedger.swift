@@ -31,6 +31,7 @@ public struct CreatorGiftLedger: Codable, Equatable {
     private var savedProfileGifts: [String: ProfileGift]?
     private var craftingMaterials: Set<String>?
     private var craftedBears: Set<String>?
+    private var craftedGiftData: [String: Data]?
     private var receivedStars: [String: Int64] = [:]
     private var manualStars: Int64 = 0
 
@@ -94,6 +95,10 @@ public struct CreatorGiftLedger: Codable, Equatable {
         return self.craftedBears?.contains(id) == true
     }
 
+    public func craftedGift(for id: String) -> Data? {
+        return self.craftedGiftData?[id]
+    }
+
     public static func saveProfileGifts(_ gifts: [ProfileGift], accountId: Int64) {
         guard !gifts.isEmpty else { return }
         Self.update(accountId: accountId) { ledger in
@@ -137,7 +142,7 @@ public struct CreatorGiftLedger: Codable, Equatable {
         return committed
     }
 
-    public static func craftBear(_ id: String, consuming materialId: String, variant: Int, accountId: Int64) -> Bool {
+    public static func craftBear(_ id: String, consuming materialId: String, variant: Int, result: Data, accountId: Int64) -> Bool {
         var committed = false
         Self.update(accountId: accountId) { ledger in
             guard id != materialId,
@@ -156,6 +161,9 @@ public struct CreatorGiftLedger: Codable, Equatable {
             var crafted = ledger.craftedBears ?? []
             crafted.insert(id)
             ledger.craftedBears = crafted
+            var results = ledger.craftedGiftData ?? [:]
+            results[id] = result
+            ledger.craftedGiftData = results
             committed = true
         }
         return committed

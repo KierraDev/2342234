@@ -145,7 +145,9 @@ final class CreatorChatGiftResolver {
                 for (id, caption) in bearMessages {
                     let key = creatorGiftKey(id)
                     save(.generic(bear), id: id, caption: caption, isBear: true)
-                    if ledger.upgradedBears.contains(key), let catalog {
+                    if let craftedGift = CreatorCollectibleGift.savedCraftResult(ledger: ledger, key: key) {
+                        gifts[id] = creatorUniqueGiftAction(craftedGift, caption: caption, senderId: senderId, isCrafted: true)
+                    } else if ledger.upgradedBears.contains(key), let catalog {
                         let variant = ledger.bearVariant(for: key) ?? Int(id.id.magnitude)
                         let upgraded = catalog.gift(bear, id: id, variant: variant, crafted: ledger.isCraftedBear(key))
                         gifts[id] = creatorUniqueGiftAction(upgraded, caption: caption, senderId: senderId, isCrafted: ledger.isCraftedBear(key))
@@ -171,28 +173,7 @@ final class CreatorChatGiftResolver {
         if let cached = self.cache[slug], cached.expiry > Date() {
             return .single(cached.gift)
         }
-        let payments = self.context.engine.payments
-        let resolved = payments.getUniqueStarGift(slug: slug)
-        |> map { gift -> StarGift.UniqueGift? in
-            guard gift.number == Int32(exactly: command.giftNumber), gift.slug.lowercased() == slug else {
-                return nil
-            }
-            return gift
-        }
-        |> `catch` { _ -> Signal<StarGift.UniqueGift?, NoError> in .single(nil) }
-        |> mapToSignal { gift -> Signal<StarGift.UniqueGift?, NoError> in
-            guard let gift else {
-                return .single(nil)
-            }
-            if let black = gift.attributes.first(where: isBlackGiftBackdrop) {
-                return .single(creatorDisplayGift(gift, backdrop: black))
-            }
-            return payments.getStarGiftUpgradeAttributes(giftId: gift.giftId)
-            |> take(1)
-            |> map { attributes in
-                creatorDisplayGift(gift, backdrop: attributes?.first(where: isBlackGiftBackdrop))
-            }
-        }
+        let resolved = CreatorCollectibleGift.lookup(context: self.context, command: command)
         return .single(nil)
         |> then(resolved
         |> deliverOnMainQueue
@@ -206,32 +187,6 @@ final class CreatorChatGiftResolver {
             return gift
         })
     }
-}
-
-private func isBlackGiftBackdrop(_ attribute: StarGift.UniqueGift.Attribute) -> Bool {
-    if case let .backdrop(name, _, _, _, _, _, _) = attribute {
-        return name.caseInsensitiveCompare("Black") == .orderedSame
-    }
-    return false
-}
-
-private func creatorDisplayGift(_ gift: StarGift.UniqueGift, backdrop: StarGift.UniqueGift.Attribute?) -> StarGift.UniqueGift {
-    let attributes = gift.attributes.compactMap { attribute -> StarGift.UniqueGift.Attribute? in
-        switch attribute {
-        case .backdrop:
-            return backdrop ?? attribute
-        case .model, .pattern:
-            return attribute
-        default:
-            return nil
-        }
-    }
-    return StarGift.UniqueGift(
-        id: gift.id, giftId: gift.giftId, title: gift.title, number: gift.number, slug: gift.slug, owner: nil,
-        attributes: attributes, availability: gift.availability, giftAddress: nil, resellAmounts: nil,
-        resellForTonOnly: false, releasedBy: nil, valueAmount: nil, valueCurrency: nil, valueUsdAmount: nil,
-        flags: [], themePeerId: nil, peerColor: nil, hostPeerId: nil, minOfferStars: nil, craftChancePermille: nil
-    )
 }
 
 private func creatorUniqueGiftAction(_ gift: StarGift.UniqueGift, caption: String?, senderId: EnginePeer.Id, isCrafted: Bool = false) -> TelegramMediaActionType {

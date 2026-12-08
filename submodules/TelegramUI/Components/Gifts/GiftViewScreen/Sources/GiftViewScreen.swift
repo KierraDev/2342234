@@ -3759,8 +3759,13 @@ private final class GiftViewSheetContent: CombinedComponent {
                 let title: String
                 let uniqueText: String
                 let tradableText: String
-                if (controller() as? GiftViewScreen)?.creatorUpgrade != nil {
-                    title = strings.Gift_Upgrade_Title
+                if let creatorUpgrade = (controller() as? GiftViewScreen)?.creatorUpgrade {
+                    if creatorUpgrade.isCraft {
+                        let number = formatCollectibleNumber(creatorUpgrade.gift.number, dateTimeFormat: environment.dateTimeFormat)
+                        title = "\(creatorUpgrade.gift.title) #\(number)"
+                    } else {
+                        title = strings.Gift_Upgrade_Title
+                    }
                     uniqueText = strings.Gift_Upgrade_Unique_Description
                     tradableText = strings.Gift_Upgrade_Tradable_Description
                 } else if !incoming, case let .profileGift(peerId, _) = subject, let peer = state.peerMap[peerId] {

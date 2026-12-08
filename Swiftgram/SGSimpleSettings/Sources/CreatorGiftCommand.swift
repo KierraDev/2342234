@@ -56,6 +56,22 @@ public struct CreatorGiftCommand: Equatable {
     public static func isGiftCommand(_ text: String) -> Bool {
         return parse(text) != nil
     }
+
+    public static func parseCraftTarget(_ text: String) -> CreatorGiftCommand? {
+        let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let command = self.parse(value) {
+            return command
+        }
+        let link = value.lowercased().hasPrefix("t.me/") ? "https://\(value)" : value
+        if let components = URLComponents(string: link), let host = components.host?.lowercased() {
+            let path = components.path.split(separator: "/")
+            guard ["https", "http"].contains(components.scheme?.lowercased() ?? ""),
+                  ["t.me", "telegram.me"].contains(host),
+                  path.count == 2, path[0].lowercased() == "nft" else { return nil }
+            return self.parse("gift \(path[1])")
+        }
+        return self.parse("gift \(value)")
+    }
 }
 
 public enum CreatorChatCommand: Equatable {
@@ -108,6 +124,11 @@ extension CreatorGiftCommand {
         assert(CreatorChatCommand.parse(" gift BEAR ") == .bear(caption: nil))
         assert(CreatorChatCommand.parse("gift bear   Для тебя 🎁\nС праздником!") == .bear(caption: "Для тебя 🎁\nС праздником!"))
         assert(CreatorChatCommand.parse("gift bear 777") == .bear(caption: "777"))
+        assert(parseCraftTarget("https://t.me/nft/LowRider-777")?.telegramSlug == "lowrider-777")
+        assert(parseCraftTarget(" gift plush-pepe 1337 ")?.telegramSlug == "plushpepe-1337")
+        assert(parseCraftTarget("t.me/nft/PlushPepe-1337")?.giftNumber == 1337)
+        assert(parseCraftTarget("AstralShard-999")?.giftNumber == 999)
+        assert(parseCraftTarget("https://example.com/nft/LowRider-777") == nil)
     }
 }
 #endif
