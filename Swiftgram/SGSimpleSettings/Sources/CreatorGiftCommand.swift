@@ -61,7 +61,7 @@ public struct CreatorGiftCommand: Equatable {
 public enum CreatorChatCommand: Equatable {
     case collectible(CreatorGiftCommand)
     case stars(Int64)
-    case bear
+    case bear(caption: String?)
 
     public static let maximumStars: Int64 = 1_000_000_000
 
@@ -81,8 +81,9 @@ public enum CreatorChatCommand: Equatable {
         switch parts[1].lowercased() {
         case "stars":
             return parts.count == 3 ? amount(Substring(parts[2].trimmingCharacters(in: .whitespacesAndNewlines)), maximum: maximumStars).map(CreatorChatCommand.stars) : nil
-        case "bear" where parts.count == 2:
-            return .bear
+        case "bear":
+            let caption = parts.count == 3 ? parts[2].trimmingCharacters(in: .whitespacesAndNewlines) : ""
+            return .bear(caption: caption.isEmpty ? nil : caption)
         default:
             return CreatorGiftCommand.parse(text).map(CreatorChatCommand.collectible)
         }
@@ -104,7 +105,9 @@ extension CreatorGiftCommand {
         assert(CreatorChatCommand.parse("gift stars   100") == .stars(100))
         assert(CreatorChatCommand.parse("gift stars 0") == nil)
         assert(CreatorChatCommand.parse("gift stars 100 extra") == nil)
-        assert(CreatorChatCommand.parse(" gift BEAR ") == .bear)
+        assert(CreatorChatCommand.parse(" gift BEAR ") == .bear(caption: nil))
+        assert(CreatorChatCommand.parse("gift bear   Для тебя 🎁\nС праздником!") == .bear(caption: "Для тебя 🎁\nС праздником!"))
+        assert(CreatorChatCommand.parse("gift bear 777") == .bear(caption: "777"))
     }
 }
 #endif

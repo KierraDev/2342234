@@ -758,8 +758,16 @@ public class ChatMessageGiftBubbleContentNode: ChatMessageBubbleContentNode {
                                     }
                                 }
                                 if let giftText, !giftText.isEmpty {
-                                    text = giftText
-                                    entities = giftEntities ?? []
+                                    if item.attributes.isCreatorGiftPreview {
+                                        giftMessageText = giftText
+                                        giftMessageEntities = giftEntities
+                                        if let senderPeerId, let peer = item.message.peers[senderPeerId] {
+                                            giftMessagePeer = EnginePeer(peer)
+                                        }
+                                    } else {
+                                        text = giftText
+                                        entities = giftEntities ?? []
+                                    }
                                 } else {
                                     if isRefunded {
                                         text = item.presentationData.strings.Notification_StarGift_Subtitle_Refunded

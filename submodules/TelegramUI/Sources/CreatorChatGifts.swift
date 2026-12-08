@@ -24,11 +24,13 @@ struct CreatorChatGiftState {
         }
         var peers = message.peers
         peers[sender.id] = sender._asPeer()
-        var displayMessage = message.withUpdatedPeers(peers).withUpdatedMedia([TelegramMediaAction(action: gift)]).withUpdatedText("")
-        if case .giftStars = gift, sender.id != message.id.peerId {
-            displayMessage = displayMessage.withUpdatedAuthor(sender._asPeer())
-        }
-        return .MessageEntry(displayMessage, presentationData, isRead, location, selection, attributes)
+        let displayMessage = message.withUpdatedPeers(peers)
+            .withUpdatedAuthor(sender._asPeer())
+            .withUpdatedMedia([TelegramMediaAction(action: gift)])
+            .withUpdatedText("")
+        var displayAttributes = attributes
+        displayAttributes.isCreatorGiftPreview = true
+        return .MessageEntry(displayMessage, presentationData, isRead, location, selection, displayAttributes)
     }
 }
 
@@ -55,7 +57,7 @@ final class CreatorChatGiftResolver {
         let accountId = self.context.account.peerId.id._internalGetInt64Value()
         let senderId = EnginePeer.Id(namespace: Namespaces.Peer.CloudUser, id: ._internalFromInt64Value(appearanceId))
         var collectibles: [String: (command: CreatorGiftCommand, messages: [(EngineMessage.Id, String?)])] = [:]
-        var bearIds: [EngineMessage.Id] = []
+        var bearMessages: [(id: EngineMessage.Id, caption: String?)] = []
         var stars: [EngineMessage.Id: Int64] = [:]
         for entry in view.entries {
             let message = entry.message
@@ -67,13 +69,13 @@ final class CreatorChatGiftResolver {
             switch command {
             case let .collectible(command):
                 collectibles[command.telegramSlug, default: (command, [])].messages.append((message.id, command.caption))
-            case .bear:
-                bearIds.append(message.id)
+            case let .bear(caption):
+                bearMessages.append((message.id, caption))
             case let .stars(count):
                 stars[message.id] = count
             }
         }
-        guard !collectibles.isEmpty || !bearIds.isEmpty || !stars.isEmpty else {
+        guard !collectibles.isEmpty || !bearMessages.isEmpty || !stars.isEmpty else {
             return .single(.empty)
         }
 
@@ -88,7 +90,7 @@ final class CreatorChatGiftResolver {
         }
         let resolved: Signal<[([(EngineMessage.Id, String?)], StarGift.UniqueGift?)], NoError> = requests.isEmpty ? .single([]) : combineLatest(requests)
         let bear: Signal<StarGift.Gift?, NoError>
-        if bearIds.isEmpty {
+        if bearMessages.isEmpty {
             bear = .single(nil)
         } else {
             let payments = self.context.engine.payments
@@ -108,7 +110,7 @@ final class CreatorChatGiftResolver {
             }
             |> distinctUntilChanged
         }
-        let catalog = bearIds.isEmpty ? nil : self.bearCatalog
+        let catalog = bearMessages.isEmpty ? nil : self.bearCatalog
 
         return combineLatest(sender, resolved, bear, CreatorGiftLedger.observe(accountId: accountId))
         |> map { sender, resolved, bear, ledger in
@@ -125,15 +127,15 @@ final class CreatorChatGiftResolver {
                 }
             }
             if let bear {
-                for id in bearIds {
+                for (id, caption) in bearMessages {
                     let key = creatorGiftKey(id)
                     if ledger.upgradedBears.contains(key), let catalog {
                         let variant = ledger.bearVariant(for: key) ?? Int(id.id.magnitude)
                         let upgraded = catalog.gift(bear, id: id, variant: variant)
-                        gifts[id] = creatorUniqueGiftAction(upgraded, caption: nil, senderId: senderId)
+                        gifts[id] = creatorUniqueGiftAction(upgraded, caption: caption, senderId: senderId)
                     } else {
                         gifts[id] = .starGift(
-                            gift: .generic(bear), convertStars: nil, text: nil, entities: nil, nameHidden: false,
+                            gift: .generic(bear), convertStars: nil, text: caption, entities: nil, nameHidden: false,
                             savedToProfile: false, converted: false, upgraded: false, canUpgrade: true, upgradeStars: nil,
                             isRefunded: false, isPrepaidUpgrade: false, upgradeMessageId: nil, peerId: nil, senderId: senderId,
                             savedId: nil, prepaidUpgradeHash: nil, giftMessageId: nil, upgradeSeparate: false,

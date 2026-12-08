@@ -2818,6 +2818,18 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                         break
                     }
                     
+                    if appearancePeer != nil, let message = messages.last?._asMessage(),
+                       message.flags.contains(.Incoming), message.author?.id == itemPeer.peerId,
+                       message.forwardInfo == nil, message.media.isEmpty, messageText == message.text,
+                       CreatorChatCommand.parse(message.text) != nil {
+                        initialHideAuthor = true
+                        messageText = item.presentationData.strings.Notification_Gift
+                        messageEntities = []
+                        spoilers = nil
+                        customEmojiRanges = nil
+                        richTextPreview = nil
+                    }
+
                     contentData = .chat(itemPeer: itemPeer, threadInfo: threadInfo, peer: peer, hideAuthor: hideAuthor, messageText: messageText, messageEntities: messageEntities, spoilers: spoilers, customEmojiRanges: customEmojiRanges, richTextPreview: richTextPreview)
                     hideAuthor = initialHideAuthor
                 case let .group(groupPeers):
