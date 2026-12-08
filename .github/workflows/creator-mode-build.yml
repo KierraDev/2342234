@@ -52,6 +52,7 @@ jobs:
           from pathlib import Path
           config = json.loads(Path('build-system/appstore-configuration.json').read_text())
           config['bundle_id'] = 'local.creator.swiftgram'
+          config['enable_icloud'] = False
           Path(sys.argv[1]).write_text(json.dumps(config))
           PY
             args=(--configuration=debug_arm64 --standaloneInstall)
