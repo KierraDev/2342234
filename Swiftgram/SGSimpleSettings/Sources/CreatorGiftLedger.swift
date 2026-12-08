@@ -2,8 +2,35 @@ import Foundation
 import SwiftSignalKit
 
 public struct CreatorGiftLedger: Codable, Equatable {
+    public struct ProfileGift: Codable, Equatable {
+        public let key: String
+        public let chatId: Int64
+        public let namespace: Int32
+        public let messageId: Int32
+        public let date: Int32
+        public let senderName: String
+        public let caption: String?
+        public let giftData: Data
+        public let isBear: Bool
+
+        public init(key: String, chatId: Int64, namespace: Int32, messageId: Int32, date: Int32, senderName: String, caption: String?, giftData: Data, isBear: Bool) {
+            self.key = key
+            self.chatId = chatId
+            self.namespace = namespace
+            self.messageId = messageId
+            self.date = date
+            self.senderName = senderName
+            self.caption = caption
+            self.giftData = giftData
+            self.isBear = isBear
+        }
+    }
+
     public private(set) var upgradedBears: Set<String> = []
     private var upgradedBearVariants: [String: Int]?
+    private var savedProfileGifts: [String: ProfileGift]?
+    private var craftingMaterials: Set<String>?
+    private var craftedBears: Set<String>?
     private var receivedStars: [String: Int64] = [:]
     private var manualStars: Int64 = 0
 
@@ -53,6 +80,31 @@ public struct CreatorGiftLedger: Codable, Equatable {
         return self.upgradedBearVariants?[id]
     }
 
+    public var profileGifts: [ProfileGift] {
+        return (self.savedProfileGifts ?? [:]).values.filter {
+            !self.isCraftingMaterial($0.key)
+        }.sorted { ($0.date, $0.key) > ($1.date, $1.key) }
+    }
+
+    public func isCraftingMaterial(_ id: String) -> Bool {
+        return self.craftingMaterials?.contains(id) == true
+    }
+
+    public func isCraftedBear(_ id: String) -> Bool {
+        return self.craftedBears?.contains(id) == true
+    }
+
+    public static func saveProfileGifts(_ gifts: [ProfileGift], accountId: Int64) {
+        guard !gifts.isEmpty else { return }
+        Self.update(accountId: accountId) { ledger in
+            var stored = ledger.savedProfileGifts ?? [:]
+            for gift in gifts {
+                stored[gift.key] = gift
+            }
+            ledger.savedProfileGifts = stored
+        }
+    }
+
     public static let grinchCatalogVariantStart = Int.min
 
     public static func usesGrinchCatalog(variant: Int) -> Bool {
@@ -70,15 +122,43 @@ public struct CreatorGiftLedger: Codable, Equatable {
         return Self.grinchCatalogVariantStart + grinchCatalogSelections
     }
 
-    public static func upgradeBear(_ id: String, variant: Int, accountId: Int64) {
+    @discardableResult
+    public static func upgradeBear(_ id: String, variant: Int, accountId: Int64) -> Bool {
+        var committed = false
         Self.update(accountId: accountId) { ledger in
+            guard !ledger.isCraftingMaterial(id) else { return }
             var variants = ledger.upgradedBearVariants ?? [:]
-            if variants[id] == nil {
-                variants[id] = variant
-                ledger.upgradedBearVariants = variants
-            }
+            guard !ledger.upgradedBears.contains(id), variants[id] == nil else { return }
+            variants[id] = variant
+            ledger.upgradedBearVariants = variants
             ledger.upgradedBears.insert(id)
+            committed = true
         }
+        return committed
+    }
+
+    public static func craftBear(_ id: String, consuming materialId: String, variant: Int, accountId: Int64) -> Bool {
+        var committed = false
+        Self.update(accountId: accountId) { ledger in
+            guard id != materialId,
+                  ledger.savedProfileGifts?[id]?.isBear == true, ledger.savedProfileGifts?[materialId]?.isBear == true,
+                  !ledger.upgradedBears.contains(id), !ledger.upgradedBears.contains(materialId),
+                  !ledger.isCraftingMaterial(id), !ledger.isCraftingMaterial(materialId) else {
+                return
+            }
+            var variants = ledger.upgradedBearVariants ?? [:]
+            variants[id] = variant
+            ledger.upgradedBearVariants = variants
+            ledger.upgradedBears.insert(id)
+            var materials = ledger.craftingMaterials ?? []
+            materials.insert(materialId)
+            ledger.craftingMaterials = materials
+            var crafted = ledger.craftedBears ?? []
+            crafted.insert(id)
+            ledger.craftedBears = crafted
+            committed = true
+        }
+        return committed
     }
 
     private static func key(_ accountId: Int64) -> String {

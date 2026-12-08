@@ -2615,7 +2615,11 @@ private final class GiftViewSheetContent: CombinedComponent {
                 controller.showBalance = false
 
                 Queue.mainQueue().after(0.5, {
-                    creatorUpgrade.commit()
+                    guard creatorUpgrade.commit() else {
+                        self.inProgress = false
+                        self.dismiss(animated: true)
+                        return
+                    }
                     self.subject = .uniqueGift(uniqueGift, nil)
                     self.canSkip = true
 
@@ -5823,12 +5827,12 @@ private final class GiftViewSheetContent: CombinedComponent {
                                 }
                             }
                         })
-            } else if showUpgradePreview, let giftController = controller() as? GiftViewScreen, giftController.creatorUpgrade != nil {
+            } else if showUpgradePreview, let giftController = controller() as? GiftViewScreen, let creatorUpgrade = giftController.creatorUpgrade {
                 buttonComponent = ButtonComponent(
                     background: buttonBackground,
                     content: AnyComponentWithIdentity(
                         id: AnyHashable("creatorUpgrade"),
-                        component: AnyComponent(MultilineTextComponent(text: .plain(NSAttributedString(string: strings.Gift_Upgrade_Upgrade, font: Font.semibold(17.0), textColor: theme.list.itemCheckColors.foregroundColor, paragraphAlignment: .center))))
+                        component: AnyComponent(MultilineTextComponent(text: .plain(NSAttributedString(string: creatorUpgrade.isCraft ? strings.Gift_View_Context_Craft : strings.Gift_Upgrade_Upgrade, font: Font.semibold(17.0), textColor: theme.list.itemCheckColors.foregroundColor, paragraphAlignment: .center))))
                     ),
                     isEnabled: !state.inProgress,
                     displaysProgress: state.inProgress,
@@ -7047,11 +7051,13 @@ public class GiftViewScreen: ViewControllerComponentContainer {
     public struct CreatorUpgrade {
         let gift: StarGift.UniqueGift
         let previewAttributes: [StarGift.UniqueGift.Attribute]
-        let commit: () -> Void
+        let isCraft: Bool
+        let commit: () -> Bool
 
-        public init(gift: StarGift.UniqueGift, previewAttributes: [StarGift.UniqueGift.Attribute], commit: @escaping () -> Void) {
+        public init(gift: StarGift.UniqueGift, previewAttributes: [StarGift.UniqueGift.Attribute], isCraft: Bool = false, commit: @escaping () -> Bool) {
             self.gift = gift
             self.previewAttributes = previewAttributes
+            self.isCraft = isCraft
             self.commit = commit
         }
     }

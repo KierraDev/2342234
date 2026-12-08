@@ -69,6 +69,8 @@ final class GiftsListView: UIView {
     }
             
     private var starsProducts: [ProfileGiftsContext.State.StarGift]?
+    private var visibleCreatorGifts: [CreatorProfileGift] = []
+    private var creatorGifts: [CreatorProfileGift] = []
     private var starsItems: [AnyHashable: (StarGiftReference?, ComponentView<Empty>)] = [:]
     
     private var deletedReferences = Set<StarGiftReference>()
@@ -129,6 +131,60 @@ final class GiftsListView: UIView {
     
     var contextAction: ((ProfileGiftsContext.State.StarGift, UIView, ContextGesture) -> Void)?
     var addToCollection: (() -> Void)?
+
+    private func openCreatorGift(_ gift: CreatorProfileGift, presentationData: PresentationData) {
+        let materials = self.creatorGifts.filter { $0.key != gift.key && $0.product.canUpgrade }
+        guard gift.product.canUpgrade, !materials.isEmpty else {
+            if let screen = gift.makeScreen(context: self.context) {
+                self.parentController?.push(screen)
+            }
+            return
+        }
+
+        let strings = presentationData.strings
+        let sheet = ActionSheetController(presentationData: presentationData)
+        sheet.setItemGroups([
+            ActionSheetItemGroup(items: [
+                ActionSheetButtonItem(title: strings.Gift_Upgrade_Upgrade, color: .accent, action: { [weak self, weak sheet] in
+                    sheet?.dismissAnimated()
+                    guard let self, let screen = gift.makeScreen(context: self.context) else { return }
+                    self.parentController?.push(screen)
+                }),
+                ActionSheetButtonItem(title: strings.Gift_View_Context_Craft, color: .accent, action: { [weak self, weak sheet] in
+                    guard let self, let sheet else { return }
+                    self.selectCreatorCraftMaterial(for: gift, from: materials, in: sheet, presentationData: presentationData)
+                })
+            ]),
+            ActionSheetItemGroup(items: [
+                ActionSheetButtonItem(title: strings.Common_Cancel, color: .accent, action: { [weak sheet] in
+                    sheet?.dismissAnimated()
+                })
+            ])
+        ])
+        self.parentController?.present(sheet, in: .window(.root))
+    }
+
+    private func selectCreatorCraftMaterial(for gift: CreatorProfileGift, from materials: [CreatorProfileGift], in sheet: ActionSheetController, presentationData: PresentationData) {
+        let strings = presentationData.strings
+        let choices: [ActionSheetItem] = materials.map { material in
+            let date = Date(timeIntervalSince1970: TimeInterval(material.product.date))
+            let timestamp = DateFormatter.localizedString(from: date, dateStyle: .short, timeStyle: .short)
+            let name = material.product.text?.components(separatedBy: .newlines).first ?? strings.Notification_Gift
+            return ActionSheetButtonItem(title: "\(name.prefix(48)) · \(timestamp)", color: .accent, action: { [weak self, weak sheet] in
+                sheet?.dismissAnimated()
+                guard let self, let screen = gift.makeScreen(context: self.context, consuming: material) else { return }
+                self.parentController?.push(screen)
+            })
+        }
+        sheet.setItemGroups([
+            ActionSheetItemGroup(items: [ActionSheetTextItem(title: strings.Gift_Craft_Select_Title)] + choices),
+            ActionSheetItemGroup(items: [
+                ActionSheetButtonItem(title: strings.Common_Cancel, color: .accent, action: { [weak sheet] in
+                    sheet?.dismissAnimated()
+                })
+            ])
+        ])
+    }
     
     init(context: AccountContext, peerId: EnginePeer.Id, profileGifts: ProfileGiftsContext, giftsCollections: ProfileGiftsCollectionsContext?, canSelect: Bool, ignoreCollection: Int32? = nil, remainingSelectionCount: Int32 = 0) {
         self.context = context
@@ -146,18 +202,29 @@ final class GiftsListView: UIView {
         }
         
         super.init(frame: .zero)
+
+        let creatorGifts: Signal<[CreatorProfileGift], NoError>
+        if peerId == context.account.peerId, profileGifts.collectionId == nil, !canSelect {
+            creatorGifts = CreatorProfileGift.observe(context: context)
+        } else {
+            creatorGifts = .single([])
+        }
                                         
         self.dataDisposable = combineLatest(
             queue: Queue.mainQueue(),
             profileGifts.state,
-            self.reorderedReferencesPromise.get()
-        ).startStrict(next: { [weak self] state, reorderedReferences in
+            self.reorderedReferencesPromise.get(),
+            creatorGifts
+        ).startStrict(next: { [weak self] state, reorderedReferences, creatorGifts in
             guard let self else {
                 return
             }
             let isFirstTime = self.starsProducts == nil
             let presentationData = self.context.sharedContext.currentPresentationData.with { $0 }
-            self.statusPromise.set(.single(PeerInfoStatusData(text: presentationData.strings.SharedMedia_GiftCount(state.count ?? 0), isActivity: true, key: .gifts)))
+            self.creatorGifts = creatorGifts
+            let count = Int32(clamping: Int(state.count ?? 0) + creatorGifts.count)
+            self.statusPromise.set(.single(PeerInfoStatusData(text: presentationData.strings.SharedMedia_GiftCount(count), isActivity: true, key: .gifts)))
+            self.visibleCreatorGifts = []
             
             if self.isReordering {
                 var stateItems: [ProfileGiftsContext.State.StarGift] = state.gifts
@@ -190,12 +257,22 @@ final class GiftsListView: UIView {
                 self.starsProducts = stateItems
                 self.pinnedReferences = Array(stateItems.filter { $0.pinnedToTop }.compactMap { $0.reference })
             } else {
-                self.starsProducts = state.filteredGifts
+                if state.filter.contains(.displayed) {
+                    self.visibleCreatorGifts = creatorGifts.filter { item in
+                        switch item.product.gift {
+                        case .unique:
+                            return state.filter.contains(.unique) && !state.filter.contains(.peerColor)
+                        case let .generic(gift):
+                            return state.filter.contains(gift.availability == nil ? .unlimited : .limitedUpgradable)
+                        }
+                    }
+                }
+                self.starsProducts = self.visibleCreatorGifts.map(\.product) + state.filteredGifts
                 self.pinnedReferences = Array(state.gifts.filter { $0.pinnedToTop }.compactMap { $0.reference })
             }
             
-            self.resultsAreEmpty = state.filter == .All && state.gifts.isEmpty && state.dataState != .loading
-            self.filteredResultsAreEmpty = state.filter != .All && state.filteredGifts.isEmpty
+            self.resultsAreEmpty = state.filter == .All && state.gifts.isEmpty && creatorGifts.isEmpty && state.dataState != .loading
+            self.filteredResultsAreEmpty = state.filter != .All && state.filteredGifts.isEmpty && self.visibleCreatorGifts.isEmpty
         
             if !self.didSetReady {
                 self.didSetReady = true
@@ -523,6 +600,7 @@ final class GiftsListView: UIView {
             }
             
             if isVisible {
+                let creatorGift = Int(index) < self.visibleCreatorGifts.count ? self.visibleCreatorGifts[Int(index)] : nil
                 let info: String
                 switch product.gift {
                 case let .generic(gift):
@@ -530,7 +608,7 @@ final class GiftsListView: UIView {
                 case let .unique(gift):
                     info = "u_\(gift.id)"
                 }
-                let stableId = product.reference?.stringValue ?? "\(index)"
+                let stableId = creatorGift.map { "creator_\($0.key)" } ?? product.reference?.stringValue ?? "\(index)"
                 let id = "\(stableId)_\(info)"
                 let itemId = AnyHashable(id)
                 validIds.append(itemId)
@@ -623,7 +701,9 @@ final class GiftsListView: UIView {
                                 guard let self, !isAdded, let presentationData = self.currentParams?.presentationData else {
                                     return
                                 }
-                                if self.canSelect {
+                                if let creatorGift {
+                                    self.openCreatorGift(creatorGift, presentationData: presentationData)
+                                } else if self.canSelect {
                                     if self.selectedItemIds.contains(itemReferenceId) {
                                         self.selectedItemIds.remove(itemReferenceId)
                                     } else {
@@ -664,8 +744,9 @@ final class GiftsListView: UIView {
                                         }
                                     }
                                 } else {
-                                    let allSubjects: [GiftViewScreen.Subject] = (self.starsProducts ?? []).map { .profileGift(self.peerId, $0) }
-                                    let index = self.starsProducts?.firstIndex(where: { $0 == product }) ?? 0
+                                    let serverProducts = (self.starsProducts ?? []).dropFirst(self.visibleCreatorGifts.count)
+                                    let allSubjects: [GiftViewScreen.Subject] = serverProducts.map { .profileGift(self.peerId, $0) }
+                                    let index = serverProducts.enumerated().first(where: { $0.element == product })?.offset ?? 0
                                     
                                     var dismissImpl: (() -> Void)?
                                     let controller = GiftViewScreen(
@@ -765,7 +846,7 @@ final class GiftsListView: UIView {
                                     self.parentController?.push(controller)
                                 }
                             },
-                            contextAction: self.isReordering || self.canSelect ? nil : { [weak self] view, gesture in
+                            contextAction: self.isReordering || self.canSelect || creatorGift != nil ? nil : { [weak self] view, gesture in
                                 guard let self else {
                                     return
                                 }

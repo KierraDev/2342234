@@ -1,6 +1,7 @@
 import AccountContext
 import ChatHistoryEntry
 import Foundation
+import GiftViewScreen
 import SGSimpleSettings
 import SwiftSignalKit
 import TelegramCore
@@ -59,6 +60,7 @@ final class CreatorChatGiftResolver {
         var collectibles: [String: (command: CreatorGiftCommand, messages: [(EngineMessage.Id, String?)])] = [:]
         var bearMessages: [(id: EngineMessage.Id, caption: String?)] = []
         var stars: [EngineMessage.Id: Int64] = [:]
+        var dates: [EngineMessage.Id: Int32] = [:]
         for entry in view.entries {
             let message = entry.message
             guard message.flags.contains(.Incoming), message.author?.id == chatId,
@@ -74,6 +76,7 @@ final class CreatorChatGiftResolver {
             case let .stars(count):
                 stars[message.id] = count
             }
+            dates[message.id] = message.timestamp
         }
         guard !collectibles.isEmpty || !bearMessages.isEmpty || !stars.isEmpty else {
             return .single(.empty)
@@ -112,9 +115,20 @@ final class CreatorChatGiftResolver {
         }
         let catalog = bearMessages.isEmpty ? nil : self.bearCatalog
 
-        return combineLatest(sender, resolved, bear, CreatorGiftLedger.observe(accountId: accountId))
+        return combineLatest(queue: .mainQueue(), sender, resolved, bear, CreatorGiftLedger.observe(accountId: accountId))
         |> map { sender, resolved, bear, ledger in
             var gifts: [EngineMessage.Id: TelegramMediaActionType] = [:]
+            var profileGifts: [CreatorGiftLedger.ProfileGift] = []
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = .sortedKeys
+            func save(_ gift: StarGift, id: EngineMessage.Id, caption: String?, isBear: Bool) {
+                guard let sender, let date = dates[id], let data = try? encoder.encode(gift) else { return }
+                profileGifts.append(.init(
+                    key: creatorGiftKey(id), chatId: id.peerId.id._internalGetInt64Value(), namespace: id.namespace,
+                    messageId: id.id, date: date, senderName: sender.compactDisplayTitle, caption: caption,
+                    giftData: data, isBear: isBear
+                ))
+            }
             for (id, amount) in stars {
                 let count = ledger.receivedStars(for: creatorGiftKey(id)) ?? amount
                 gifts[id] = .giftStars(currency: "XTR", amount: count, count: count, cryptoCurrency: nil, cryptoAmount: nil, transactionId: nil)
@@ -123,20 +137,23 @@ final class CreatorChatGiftResolver {
                 if let gift {
                     for (id, caption) in messages {
                         gifts[id] = creatorUniqueGiftAction(gift, caption: caption, senderId: senderId)
+                        save(.unique(gift), id: id, caption: caption, isBear: false)
                     }
                 }
             }
             if let bear {
                 for (id, caption) in bearMessages {
                     let key = creatorGiftKey(id)
+                    save(.generic(bear), id: id, caption: caption, isBear: true)
                     if ledger.upgradedBears.contains(key), let catalog {
                         let variant = ledger.bearVariant(for: key) ?? Int(id.id.magnitude)
-                        let upgraded = catalog.gift(bear, id: id, variant: variant)
-                        gifts[id] = creatorUniqueGiftAction(upgraded, caption: caption, senderId: senderId)
+                        let upgraded = catalog.gift(bear, id: id, variant: variant, crafted: ledger.isCraftedBear(key))
+                        gifts[id] = creatorUniqueGiftAction(upgraded, caption: caption, senderId: senderId, isCrafted: ledger.isCraftedBear(key))
                     } else {
                         gifts[id] = .starGift(
                             gift: .generic(bear), convertStars: nil, text: caption, entities: nil, nameHidden: false,
-                            savedToProfile: false, converted: false, upgraded: false, canUpgrade: true, upgradeStars: nil,
+                            savedToProfile: false, converted: false, upgraded: false,
+                            canUpgrade: !ledger.isCraftingMaterial(key), upgradeStars: nil,
                             isRefunded: false, isPrepaidUpgrade: false, upgradeMessageId: nil, peerId: nil, senderId: senderId,
                             savedId: nil, prepaidUpgradeHash: nil, giftMessageId: nil, upgradeSeparate: false,
                             isAuctionAcquired: false, toPeerId: nil, number: nil
@@ -144,6 +161,7 @@ final class CreatorChatGiftResolver {
                     }
                 }
             }
+            CreatorGiftLedger.saveProfileGifts(profileGifts, accountId: accountId)
             return CreatorChatGiftState(gifts: gifts, sender: sender)
         }
     }
@@ -216,12 +234,12 @@ private func creatorDisplayGift(_ gift: StarGift.UniqueGift, backdrop: StarGift.
     )
 }
 
-private func creatorUniqueGiftAction(_ gift: StarGift.UniqueGift, caption: String?, senderId: EnginePeer.Id) -> TelegramMediaActionType {
+private func creatorUniqueGiftAction(_ gift: StarGift.UniqueGift, caption: String?, senderId: EnginePeer.Id, isCrafted: Bool = false) -> TelegramMediaActionType {
     return .starGiftUnique(
         gift: .unique(gift), isUpgrade: false, isTransferred: false, savedToProfile: false,
         canExportDate: nil, transferStars: nil, isRefunded: false, isPrepaidUpgrade: false,
         peerId: nil, senderId: senderId, savedId: nil, resaleAmount: nil, canTransferDate: nil,
         canResaleDate: nil, dropOriginalDetailsStars: nil, assigned: false, fromOffer: false,
-        canCraftAt: nil, isCrafted: false, text: caption, entities: nil, nameHidden: false
+        canCraftAt: nil, isCrafted: isCrafted, text: caption, entities: nil, nameHidden: false
     )
 }

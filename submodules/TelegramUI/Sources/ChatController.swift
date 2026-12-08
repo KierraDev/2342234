@@ -927,7 +927,8 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                     self.chatDisplayNode.dismissInput()
                     self.push(self.context.sharedContext.makeStarsGiftScreen(context: self.context, message: EngineMessage(message)))
                     return true
-                case let .starGift(.generic(bear), _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _):
+                case let .starGift(.generic(bear), _, _, _, _, _, _, _, canUpgrade, _, _, _, _, _, _, _, _, _, _, _, _, _):
+                    guard canUpgrade else { return true }
                     self.chatDisplayNode.dismissInput()
                     let id = message.id
                     let accountId = self.context.account.peerId.id._internalGetInt64Value()

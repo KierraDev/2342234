@@ -16,6 +16,7 @@ import TelegramNotices
 import AccountUtils
 import DeviceAccess
 import PeerInfoVisualMediaPaneNode
+import GiftViewScreen
 import PhotoResources
 import PeerInfoPaneNode
 import WebUI
@@ -1633,6 +1634,9 @@ func peerInfoScreenData(
             }
 
             let forcedLinkedCommunityId = Atomic<EnginePeer.Id?>(value: nil)
+            let hasCreatorGifts: Signal<Bool, NoError> = isMyProfile && profileGiftsContext != nil
+                ? CreatorProfileGift.hasGifts(context: context)
+                : .single(false)
             
             return combineLatest(
                 Signal<RegDate?, NoError>.single(nil) |> then (getRegDate(context: context, peerId: peerId.id._internalGetInt64Value())), // MARK: Swiftgram
@@ -1657,15 +1661,16 @@ func peerInfoScreenData(
                 premiumGiftOptions,
                 webAppPermissions,
                 savedMusicContext.state,
-                combineLatest(businessConnectedBot, walletBalance, agentState)
+                combineLatest(businessConnectedBot, walletBalance, agentState, hasCreatorGifts)
             )
             |> mapToSignal { regDate, peerView, availablePanes, globalNotificationSettings, encryptionKeyFingerprint, status, hasStories, hasStoryArchive, recommendedBots, accountIsPremium, savedMessagesPeer, hasSavedMessagesChats, hasSavedMessages, hasSavedMessageTags, hasBotPreviewItems, personalChannel, privacySettings, starsRevenueContextAndState, revenueContextAndState, premiumGiftOptions, webAppPermissions, savedMusicState, businessConnectedBotAndWalletBalanceAndAgentState -> Signal<PeerInfoScreenData, NoError> in // MARK: Swiftgram
-                let (businessConnectedBot, walletBalance, agentState) = businessConnectedBotAndWalletBalanceAndAgentState
+                let (businessConnectedBot, walletBalance, agentState, hasCreatorGifts) = businessConnectedBotAndWalletBalanceAndAgentState
                 var availablePanes = availablePanes
                 if isMyProfile {
                     availablePanes?.insert(.stories, at: 0)
-                    if availablePanes != nil, profileGiftsContext != nil, let cachedData = peerView.cachedData as? CachedUserData {
-                        if let starGiftsCount = cachedData.starGiftsCount, starGiftsCount > 0 {
+                    if availablePanes != nil, profileGiftsContext != nil {
+                        let starGiftsCount = (peerView.cachedData as? CachedUserData)?.starGiftsCount ?? 0
+                        if hasCreatorGifts || starGiftsCount > 0 {
                             availablePanes?.insert(.gifts, at: 1)
                         }
                     }
