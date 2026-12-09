@@ -2282,9 +2282,10 @@ public final class ChatListNode: ListViewImpl {
                     return .single(nil)
                 }
                 let id = EnginePeer.Id(namespace: Namespaces.Peer.CloudUser, id: ._internalFromInt64Value(profileId))
+                let chatId = EnginePeer.Id(namespace: Namespaces.Peer.CloudUser, id: ._internalFromInt64Value(senderId))
                 return context.engine.data.subscribe(
                     TelegramEngine.EngineData.Item.Peer.Peer(id: id),
-                    TelegramEngine.EngineData.Item.Peer.Presence(id: id)
+                    TelegramEngine.EngineData.Item.Peer.Presence(id: chatId)
                 )
                 |> map { peer, presence in
                     guard let peer, case .user = peer, !peer.isDeleted else {

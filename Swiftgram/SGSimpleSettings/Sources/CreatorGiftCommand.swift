@@ -78,8 +78,36 @@ public enum CreatorChatCommand: Equatable {
     case collectible(CreatorGiftCommand)
     case stars(Int64)
     case bear(caption: String?)
+    case regular(query: String, caption: String?)
 
     public static let maximumStars: Int64 = 1_000_000_000
+
+    public static let regularGiftAliases: [String: Int64] = [
+        "heart": 5170145012310081615, "loveheart": 5170145012310081615,
+        "bear": 5170233102089322756, "teddybear": 5170233102089322756,
+        "box": 5170250947678437525, "giftbox": 5170250947678437525,
+        "rose": 5168103777563050263, "redrose": 5168103777563050263,
+        "cake": 5170144170496491616, "birthdaycake": 5170144170496491616,
+        "bouquet": 5170314324215857265, "bouquetofflowers": 5170314324215857265,
+        "rocket": 5170564780938756245,
+        "champagne": 6028601630662853006, "champagnebottle": 6028601630662853006,
+        "trophy": 5168043875654172773,
+        "ring": 5170690322832818290, "diamondring": 5170690322832818290,
+        "diamond": 5170521118301225164, "gem": 5170521118301225164
+    ]
+
+    public static func regularGiftName(_ value: String) -> String {
+        return String(value.lowercased().filter { $0.isLetter || $0.isNumber })
+    }
+
+    public var isRecognizedPreview: Bool {
+        switch self {
+        case let .regular(query, _):
+            return Self.regularGiftAliases[Self.regularGiftName(query)] != nil
+        case .collectible, .stars, .bear:
+            return true
+        }
+    }
 
     fileprivate static func amount(_ text: Substring, maximum: Int64) -> Int64? {
         guard text.utf8.allSatisfy({ (48 ... 57).contains($0) }),
@@ -100,8 +128,19 @@ public enum CreatorChatCommand: Equatable {
         case "bear":
             let caption = parts.count == 3 ? parts[2].trimmingCharacters(in: .whitespacesAndNewlines) : ""
             return .bear(caption: caption.isEmpty ? nil : caption)
+        case "regular":
+            guard parts.count == 3 else { return nil }
+            let tail = parts[2].split(maxSplits: 1, whereSeparator: { $0.isWhitespace })
+            guard let query = tail.first else { return nil }
+            return .regular(query: String(query), caption: tail.count == 2 ? String(tail[1]) : nil)
         default:
-            return CreatorGiftCommand.parse(text).map(CreatorChatCommand.collectible)
+            let query = String(parts[1])
+            if Self.regularGiftAliases[Self.regularGiftName(query)] == nil,
+               let command = CreatorGiftCommand.parse(text) {
+                return .collectible(command)
+            }
+            let caption = parts.count == 3 ? String(parts[2]) : nil
+            return .regular(query: query, caption: caption)
         }
     }
 }
@@ -124,6 +163,10 @@ extension CreatorGiftCommand {
         assert(CreatorChatCommand.parse(" gift BEAR ") == .bear(caption: nil))
         assert(CreatorChatCommand.parse("gift bear   Для тебя 🎁\nС праздником!") == .bear(caption: "Для тебя 🎁\nС праздником!"))
         assert(CreatorChatCommand.parse("gift bear 777") == .bear(caption: "777"))
+        assert(CreatorChatCommand.parse("gift ring hello 💍") == .regular(query: "ring", caption: "hello 💍"))
+        assert(CreatorChatCommand.parse("gift heart 100") == .regular(query: "heart", caption: "100"))
+        assert(CreatorChatCommand.parse("gift regular 5170521118301225164 123") == .regular(query: "5170521118301225164", caption: "123"))
+        assert(CreatorChatCommand.parse("gift regular") == nil)
         assert(parseCraftTarget("https://t.me/nft/LowRider-777")?.telegramSlug == "lowrider-777")
         assert(parseCraftTarget(" gift plush-pepe 1337 ")?.telegramSlug == "plushpepe-1337")
         assert(parseCraftTarget("t.me/nft/PlushPepe-1337")?.giftNumber == 1337)

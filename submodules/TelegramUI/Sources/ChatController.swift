@@ -927,32 +927,20 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                     self.chatDisplayNode.dismissInput()
                     self.push(self.context.sharedContext.makeStarsGiftScreen(context: self.context, message: EngineMessage(message)))
                     return true
-                case let .starGift(.generic(bear), _, _, _, _, _, _, _, canUpgrade, _, _, _, _, _, _, _, _, _, _, _, _, _):
-                    guard canUpgrade else { return true }
+                case .starGift(.generic, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _):
                     self.chatDisplayNode.dismissInput()
-                    let id = message.id
-                    let accountId = self.context.account.peerId.id._internalGetInt64Value()
-                    let senderName = message.author.flatMap(EnginePeer.init)?.compactDisplayTitle ?? ""
+                    let key = creatorGiftKey(message.id)
                     let context = self.context
-                    let strings = self.presentationData.strings
-                    guard let catalog = CreatorBearCatalog(context: context) else {
-                        self.present(textAlertController(context: context, updatedPresentationData: self.updatedPresentationData, title: nil, text: strings.Login_UnknownError, actions: [
-                            TextAlertAction(type: .defaultAction, title: strings.Common_OK, action: {})
-                        ]), in: .window(.root))
-                        return true
+                    let _ = (CreatorProfileGift.observe(context: context)
+                    |> take(1)
+                    |> mapToSignal { gifts -> Signal<GiftViewScreen?, NoError> in
+                        guard let gift = gifts.first(where: { $0.key == key }) else { return .single(nil) }
+                        return gift.upgradeScreen(context: context)
+                        |> map { $0 ?? gift.makeScreen(context: context) }
                     }
-                    let key = creatorGiftKey(id)
-                    let variant = CreatorGiftLedger.nextBearVariant(for: key, accountId: accountId)
-                    let upgraded = catalog.gift(bear, id: id, variant: variant)
-                    let previewAttributes = catalog.previewAttributes
-                    self.push(GiftViewScreen(
-                        context: context,
-                        subject: .upgradePreview(bear, previewAttributes, senderName),
-                        creatorUpgrade: .init(gift: upgraded, previewAttributes: previewAttributes, commit: {
-                            CreatorGiftLedger.upgradeBear(key, variant: variant, accountId: accountId)
-                        }),
-                        creatorReferenceSlug: CreatorBearCatalog.referenceSlug
-                    ))
+                    |> deliverOnMainQueue).startStandalone(next: { [weak self] screen in
+                        if let screen { self?.push(screen) }
+                    })
                     return true
                 default:
                     break

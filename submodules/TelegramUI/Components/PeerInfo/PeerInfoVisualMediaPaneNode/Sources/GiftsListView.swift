@@ -136,11 +136,9 @@ final class GiftsListView: UIView {
     var addToCollection: (() -> Void)?
 
     private func openCreatorGift(_ gift: CreatorProfileGift, presentationData: PresentationData) {
-        let materials = self.creatorGifts.filter { $0.key != gift.key && $0.product.canUpgrade }
-        guard gift.product.canUpgrade, !materials.isEmpty else {
-            if let screen = gift.makeScreen(context: self.context) {
-                self.parentController?.push(screen)
-            }
+        let materials = self.creatorGifts.filter { $0.key != gift.key && $0.canCraft }
+        guard gift.canCraft, !materials.isEmpty else {
+            self.openCreatorUpgrade(gift)
             return
         }
 
@@ -150,8 +148,7 @@ final class GiftsListView: UIView {
             ActionSheetItemGroup(items: [
                 ActionSheetButtonItem(title: strings.Gift_Upgrade_Upgrade, color: .accent, action: { [weak self, weak sheet] in
                     sheet?.dismissAnimated()
-                    guard let self, let screen = gift.makeScreen(context: self.context) else { return }
-                    self.parentController?.push(screen)
+                    self?.openCreatorUpgrade(gift)
                 }),
                 ActionSheetButtonItem(title: strings.Gift_View_Context_Craft, color: .accent, action: { [weak self, weak sheet] in
                     guard let self, let sheet else { return }
@@ -165,6 +162,17 @@ final class GiftsListView: UIView {
             ])
         ])
         self.parentController?.present(sheet, in: .window(.root))
+    }
+
+    private func openCreatorUpgrade(_ gift: CreatorProfileGift) {
+        self.creatorCraftLookup.set(gift.upgradeScreen(context: self.context).start(next: { [weak self] screen in
+            guard let self else { return }
+            if let screen {
+                self.parentController?.push(screen)
+            } else if let fallback = gift.makeScreen(context: self.context) {
+                self.parentController?.push(fallback)
+            }
+        }))
     }
 
     private func selectCreatorCraftMaterial(for gift: CreatorProfileGift, from materials: [CreatorProfileGift], in sheet: ActionSheetController, presentationData: PresentationData) {

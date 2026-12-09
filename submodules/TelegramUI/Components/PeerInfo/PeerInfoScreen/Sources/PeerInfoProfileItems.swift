@@ -59,6 +59,22 @@ enum InfoSection: Int, CaseIterable {
     case botAffiliateProgram
 }
 
+func creatorAppearanceItems(peer: EnginePeer, bio: String?, presentationData: PresentationData) -> [(AnyHashable, [PeerInfoScreenItem])] {
+    var items: [PeerInfoScreenItem] = []
+    if let username = peer.addressName {
+        items.append(PeerInfoScreenLabeledValueItem(
+            id: 3001, label: presentationData.strings.Profile_Username, text: "@\(username)", action: nil, requestLayout: { _ in }
+        ))
+    }
+    if let bio, !bio.isEmpty {
+        items.append(PeerInfoScreenLabeledValueItem(
+            id: 3003, label: presentationData.strings.Profile_About, text: bio,
+            textBehavior: .multiLine(maxLines: 100, enabledEntities: []), action: nil, requestLayout: { _ in }
+        ))
+    }
+    return items.isEmpty ? [] : [(AnyHashable(0), items)]
+}
+
 func infoItems(
     nearestChatParticipant: (String?, Int32?), data: PeerInfoScreenData?,
     context: AccountContext,

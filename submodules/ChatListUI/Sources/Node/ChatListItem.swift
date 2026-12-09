@@ -2821,7 +2821,8 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                     if appearancePeer != nil, let message = messages.last?._asMessage(),
                        message.flags.contains(.Incoming), message.author?.id == itemPeer.peerId,
                        message.forwardInfo == nil, message.media.isEmpty, messageText == message.text,
-                       CreatorChatCommand.parse(message.text) != nil {
+                       (CreatorChatCommand.parse(message.text)?.isRecognizedPreview == true ||
+                        message.attributes.contains(where: { $0 is CreatorAudioCueMessageAttribute })) {
                         initialHideAuthor = true
                         messageText = item.presentationData.strings.Notification_Gift
                         messageEntities = []

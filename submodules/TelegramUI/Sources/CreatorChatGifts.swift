@@ -2,6 +2,7 @@ import AccountContext
 import ChatHistoryEntry
 import Foundation
 import GiftViewScreen
+import Postbox
 import SGSimpleSettings
 import SwiftSignalKit
 import TelegramCore
@@ -20,8 +21,17 @@ struct CreatorChatGiftState {
 
     func render(_ entry: ChatHistoryEntry) -> ChatHistoryEntry {
         guard case let .MessageEntry(message, presentationData, isRead, location, selection, attributes) = entry,
-              let gift = self.gifts[message.id], let sender = self.sender else {
+              let sender = self.sender else {
             return entry
+        }
+        guard let gift = self.gifts[message.id] else {
+            guard message.flags.contains(.Incoming), message.author?.id == message.id.peerId,
+                  let author = message.author.flatMap(EnginePeer.init) else { return entry }
+            let displayAuthor = creatorDisplayPeer(sender, retaining: author)._asPeer()
+            var peers = message.peers
+            peers[displayAuthor.id] = displayAuthor
+            let displayMessage = message.withUpdatedPeers(peers).withUpdatedAuthor(displayAuthor)
+            return .MessageEntry(displayMessage, presentationData, isRead, location, selection, attributes)
         }
         var peers = message.peers
         peers[sender.id] = sender._asPeer()
@@ -58,9 +68,10 @@ final class CreatorChatGiftResolver {
         let accountId = self.context.account.peerId.id._internalGetInt64Value()
         let senderId = EnginePeer.Id(namespace: Namespaces.Peer.CloudUser, id: ._internalFromInt64Value(appearanceId))
         var collectibles: [String: (command: CreatorGiftCommand, messages: [(EngineMessage.Id, String?)])] = [:]
-        var bearMessages: [(id: EngineMessage.Id, caption: String?)] = []
+        var regularMessages: [(id: EngineMessage.Id, query: String, caption: String?)] = []
         var stars: [EngineMessage.Id: Int64] = [:]
         var dates: [EngineMessage.Id: Int32] = [:]
+        var captionEntities: [EngineMessage.Id: [MessageTextEntity]] = [:]
         for entry in view.entries {
             let message = entry.message
             guard message.flags.contains(.Incoming), message.author?.id == chatId,
@@ -71,52 +82,52 @@ final class CreatorChatGiftResolver {
             switch command {
             case let .collectible(command):
                 collectibles[command.telegramSlug, default: (command, [])].messages.append((message.id, command.caption))
+                captionEntities[message.id] = creatorCaptionEntities(message, caption: command.caption)
             case let .bear(caption):
-                bearMessages.append((message.id, caption))
+                regularMessages.append((message.id, "bear", caption))
+                captionEntities[message.id] = creatorCaptionEntities(message, caption: caption)
+            case let .regular(query, caption):
+                regularMessages.append((message.id, query, caption))
+                captionEntities[message.id] = creatorCaptionEntities(message, caption: caption)
             case let .stars(count):
                 stars[message.id] = count
             }
             dates[message.id] = message.timestamp
         }
-        guard !collectibles.isEmpty || !bearMessages.isEmpty || !stars.isEmpty else {
-            return .single(.empty)
-        }
-
         if !stars.isEmpty {
             CreatorGiftLedger.receive(Dictionary(uniqueKeysWithValues: stars.map { (creatorGiftKey($0.key), $0.value) }), accountId: accountId)
         }
 
         let sender = self.context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: senderId))
+        |> map { $0.map { creatorDisplayPeer($0) } }
         let requests = collectibles.values.map { item in
             self.lookup(item.command)
             |> map { (item.messages, $0) }
         }
         let resolved: Signal<[([(EngineMessage.Id, String?)], StarGift.UniqueGift?)], NoError> = requests.isEmpty ? .single([]) : combineLatest(requests)
-        let bear: Signal<StarGift.Gift?, NoError>
-        if bearMessages.isEmpty {
-            bear = .single(nil)
+        let regular: Signal<[StarGift.Gift], NoError>
+        if regularMessages.isEmpty {
+            regular = .single([])
         } else {
             let payments = self.context.engine.payments
-            bear = Signal<[StarGift]?, NoError> { subscriber in
+            regular = Signal<[StarGift]?, NoError> { subscriber in
                 let disposables = DisposableSet()
                 disposables.add(payments.cachedStarGifts().start(next: subscriber.putNext))
                 disposables.add(payments.keepStarGiftsUpdated().start())
                 return disposables
             }
-            |> map { gifts -> StarGift.Gift? in
-                for item in gifts ?? [] {
-                    if case let .generic(gift) = item, gift.id == 5170233102089322756 {
-                        return gift
-                    }
+            |> map { gifts -> [StarGift.Gift] in
+                return (gifts ?? []).compactMap { item in
+                    guard case let .generic(gift) = item else { return nil }
+                    return gift
                 }
-                return nil
             }
             |> distinctUntilChanged
         }
-        let catalog = bearMessages.isEmpty ? nil : self.bearCatalog
+        let catalog = regularMessages.isEmpty ? nil : self.bearCatalog
 
-        return combineLatest(queue: .mainQueue(), sender, resolved, bear, CreatorGiftLedger.observe(accountId: accountId))
-        |> map { sender, resolved, bear, ledger in
+        return combineLatest(queue: .mainQueue(), sender, resolved, regular, CreatorGiftLedger.observe(accountId: accountId))
+        |> map { sender, resolved, regular, ledger in
             var gifts: [EngineMessage.Id: TelegramMediaActionType] = [:]
             var profileGifts: [CreatorGiftLedger.ProfileGift] = []
             let encoder = JSONEncoder()
@@ -126,6 +137,7 @@ final class CreatorChatGiftResolver {
                 profileGifts.append(.init(
                     key: creatorGiftKey(id), chatId: id.peerId.id._internalGetInt64Value(), namespace: id.namespace,
                     messageId: id.id, date: date, senderName: sender.compactDisplayTitle, caption: caption,
+                    captionEntities: captionEntities[id].flatMap { try? encoder.encode($0) },
                     giftData: data, isBear: isBear
                 ))
             }
@@ -136,26 +148,37 @@ final class CreatorChatGiftResolver {
             for (messages, gift) in resolved {
                 if let gift {
                     for (id, caption) in messages {
-                        gifts[id] = creatorUniqueGiftAction(gift, caption: caption, senderId: senderId)
+                        gifts[id] = creatorUniqueGiftAction(gift, caption: caption, entities: captionEntities[id], senderId: senderId)
                         save(.unique(gift), id: id, caption: caption, isBear: false)
                     }
                 }
             }
-            if let bear {
-                for (id, caption) in bearMessages {
+            for (id, query, caption) in regularMessages {
+                let name = CreatorChatCommand.regularGiftName(query)
+                guard !name.isEmpty else { continue }
+                let giftId = Int64(query) ?? CreatorChatCommand.regularGiftAliases[name]
+                if let bear = regular.first(where: { gift in
+                    if let giftId { return gift.id == giftId }
+                    return [gift.title, gift.auctionSlug].compactMap { $0 }.contains {
+                        CreatorChatCommand.regularGiftName($0) == name
+                    }
+                }) {
+                    let isBear = bear.id == 5170233102089322756
                     let key = creatorGiftKey(id)
-                    save(.generic(bear), id: id, caption: caption, isBear: true)
-                    if let craftedGift = CreatorCollectibleGift.savedCraftResult(ledger: ledger, key: key) {
-                        gifts[id] = creatorUniqueGiftAction(craftedGift, caption: caption, senderId: senderId, isCrafted: true)
+                    save(.generic(bear), id: id, caption: caption, isBear: isBear)
+                    if let upgraded = CreatorCollectibleGift.savedUpgradeResult(context: self.context, ledger: ledger, key: key) {
+                        gifts[id] = creatorUniqueGiftAction(upgraded, caption: caption, entities: captionEntities[id], senderId: senderId)
+                    } else if let craftedGift = CreatorCollectibleGift.savedCraftResult(ledger: ledger, key: key) {
+                        gifts[id] = creatorUniqueGiftAction(craftedGift, caption: caption, entities: captionEntities[id], senderId: senderId, isCrafted: true)
                     } else if ledger.upgradedBears.contains(key), let catalog {
                         let variant = ledger.bearVariant(for: key) ?? Int(id.id.magnitude)
                         let upgraded = catalog.gift(bear, id: id, variant: variant, crafted: ledger.isCraftedBear(key))
-                        gifts[id] = creatorUniqueGiftAction(upgraded, caption: caption, senderId: senderId, isCrafted: ledger.isCraftedBear(key))
+                        gifts[id] = creatorUniqueGiftAction(upgraded, caption: caption, entities: captionEntities[id], senderId: senderId, isCrafted: ledger.isCraftedBear(key))
                     } else {
                         gifts[id] = .starGift(
-                            gift: .generic(bear), convertStars: nil, text: caption, entities: nil, nameHidden: false,
+                            gift: .generic(bear), convertStars: nil, text: caption, entities: captionEntities[id], nameHidden: false,
                             savedToProfile: false, converted: false, upgraded: false,
-                            canUpgrade: !ledger.isCraftingMaterial(key), upgradeStars: nil,
+                            canUpgrade: CreatorLocalUpgrade.kind(for: bear.id) != nil && !ledger.isCraftingMaterial(key), upgradeStars: nil,
                             isRefunded: false, isPrepaidUpgrade: false, upgradeMessageId: nil, peerId: nil, senderId: senderId,
                             savedId: nil, prepaidUpgradeHash: nil, giftMessageId: nil, upgradeSeparate: false,
                             isAuctionAcquired: false, toPeerId: nil, number: nil
@@ -189,12 +212,27 @@ final class CreatorChatGiftResolver {
     }
 }
 
-private func creatorUniqueGiftAction(_ gift: StarGift.UniqueGift, caption: String?, senderId: EnginePeer.Id, isCrafted: Bool = false) -> TelegramMediaActionType {
+private func creatorCaptionEntities(_ message: Message, caption: String?) -> [MessageTextEntity]? {
+    guard let caption, let range = message.text.range(of: caption, options: [.backwards, .literal]) else {
+        return nil
+    }
+    let captionRange = NSRange(range, in: message.text)
+    let entities = message.attributes.compactMap { ($0 as? TextEntitiesMessageAttribute)?.entities }.flatMap { $0 }
+    let rebased = entities.compactMap { entity -> MessageTextEntity? in
+        let lower = entity.range.lowerBound - captionRange.location
+        let upper = entity.range.upperBound - captionRange.location
+        guard lower >= 0, upper <= captionRange.length, lower < upper else { return nil }
+        return MessageTextEntity(range: lower ..< upper, type: entity.type)
+    }
+    return rebased.isEmpty ? nil : rebased
+}
+
+private func creatorUniqueGiftAction(_ gift: StarGift.UniqueGift, caption: String?, entities: [MessageTextEntity]?, senderId: EnginePeer.Id, isCrafted: Bool = false) -> TelegramMediaActionType {
     return .starGiftUnique(
         gift: .unique(gift), isUpgrade: false, isTransferred: false, savedToProfile: false,
         canExportDate: nil, transferStars: nil, isRefunded: false, isPrepaidUpgrade: false,
         peerId: nil, senderId: senderId, savedId: nil, resaleAmount: nil, canTransferDate: nil,
         canResaleDate: nil, dropOriginalDetailsStars: nil, assigned: false, fromOffer: false,
-        canCraftAt: nil, isCrafted: isCrafted, text: caption, entities: nil, nameHidden: false
+        canCraftAt: nil, isCrafted: isCrafted, text: caption, entities: entities, nameHidden: false
     )
 }

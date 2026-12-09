@@ -400,11 +400,13 @@ extension ChatControllerImpl {
                     return
                 }
                 if let appearance = self.creatorChatAppearance, !self.presentationInterfaceState.isNotAccessible,
-                   let controller = self.context.sharedContext.makePeerInfoController(
-                       context: self.context, updatedPresentationData: self.updatedPresentationData,
-                       peer: appearance.peer, mode: .generic, avatarInitiallyExpanded: false,
-                       fromChat: true, requestsContext: nil
-                   ) {
+                   case let .peer(chatId) = self.chatLocation {
+                    let controller = PeerInfoScreenImpl(
+                        context: self.context, updatedPresentationData: self.updatedPresentationData, peerId: chatId,
+                        avatarInitiallyExpanded: false, isOpenedFromChat: true, reactionSourceMessageId: nil,
+                        callMessages: [], creatorDisplayPeer: appearance.peer, creatorBio: appearance.bio
+                    )
+                    controller.navigationPresentation = .modalInLargeLayout
                     if fromHeader {
                         self.expansionProfileToPush = controller
                     }

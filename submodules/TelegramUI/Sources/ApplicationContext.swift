@@ -1,5 +1,6 @@
 // MARK: Swiftgram
 import SGStrings
+import SGSimpleSettings
 //
 
 import Foundation
@@ -600,6 +601,9 @@ final class AuthorizedApplicationContext {
             
             strongSelf.currentAppUpdateInfo = appUpdateInfo
             if let appUpdateInfo = appUpdateInfo {
+                if sgStandaloneInstall && !appUpdateInfo.blocking {
+                    return
+                }
                 let controller = updateInfoController(context: strongSelf.context, appUpdateInfo: appUpdateInfo)
                 strongSelf.mainWindow.present(controller, on: .update)
             }

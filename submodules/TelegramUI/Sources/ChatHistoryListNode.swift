@@ -2334,7 +2334,14 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
                     isMusicPlaylist: isMusicPlaylist,
                     pinToTopStableId: pinToTopStableId
                 )
-                let filteredEntries = creatorGifts.gifts.isEmpty ? entries : entries.map(creatorGifts.render)
+                let filteredEntries = entries.compactMap { entry -> ChatHistoryEntry? in
+                    if case let .MessageEntry(message, _, _, _, _, _) = entry,
+                       message.attributes.contains(where: { $0 is CreatorAudioCueMessageAttribute }),
+                       creatorGifts.gifts[message.id] == nil {
+                        return nil
+                    }
+                    return creatorGifts.sender == nil ? entry : creatorGifts.render(entry)
+                }
                 let lastHeaderId = filteredEntries.last.flatMap { listMessageDateHeaderId(timestamp: $0.index.timestamp) } ?? 0
                 let processedView = ChatHistoryView(originalView: view, filteredEntries: filteredEntries, associatedData: associatedData, lastHeaderId: lastHeaderId, id: id, locationInput: update.2, ignoreMessagesInTimestampRange: update.3, ignoreMessageIds: update.4)
                 let previousValueAndVersion = previousView.swap((processedView, update.1, selectedMessages, allAdMessages.version))

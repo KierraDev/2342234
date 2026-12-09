@@ -2614,12 +2614,18 @@ private final class GiftViewSheetContent: CombinedComponent {
                 
                 controller.showBalance = false
 
-                Queue.mainQueue().after(0.5, {
-                    guard creatorUpgrade.commit() else {
-                        self.inProgress = false
-                        self.dismiss(animated: true)
-                        return
-                    }
+                guard creatorUpgrade.commit() else {
+                    self.inProgress = false
+                    self.updated()
+                    let presentationData = self.context.sharedContext.currentPresentationData.with { $0 }
+                    let text = presentationData.strings.baseLanguageCode.hasPrefix("ru") ? "Улучшение недоступно. Проверьте баланс звёзд Creator Mode." : "Upgrade unavailable. Check your Creator Mode Stars balance."
+                    let alert = textAlertController(context: self.context, title: nil, text: text, actions: [
+                        TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})
+                    ])
+                    controller.present(alert, in: .window(.root))
+                    return
+                }
+                Queue.mainQueue().after(creatorUpgrade.transitionFile == nil ? 0.5 : 1.95, {
                     self.subject = .uniqueGift(uniqueGift, nil)
                     self.canSkip = true
 
@@ -3483,6 +3489,9 @@ private final class GiftViewSheetContent: CombinedComponent {
                     headerHeight = 240.0
                 }
                 headerSubject = .unique(state.justUpgraded ? state.upgradePreview?.attributes : nil, uniqueGift)
+            } else if state.inProgress, let transitionFile = (controller() as? GiftViewScreen)?.creatorUpgrade?.transitionFile {
+                headerHeight = 246.0
+                headerSubject = .generic(transitionFile)
             } else if state.inUpgradePreview, let attributes = state.upgradePreview?.attributes {
                 headerHeight = 246.0
                 headerSubject = .preview(attributes)
@@ -5833,11 +5842,18 @@ private final class GiftViewSheetContent: CombinedComponent {
                             }
                         })
             } else if showUpgradePreview, let giftController = controller() as? GiftViewScreen, let creatorUpgrade = giftController.creatorUpgrade {
+                let title: String
+                if creatorUpgrade.price > 0 {
+                    let price = presentationStringsFormattedNumber(Int32(clamping: creatorUpgrade.price), environment.dateTimeFormat.groupingSeparator)
+                    title = strings.Gift_Upgrade_UpgradeFor("★ \(price)").string
+                } else {
+                    title = creatorUpgrade.isCraft ? strings.Gift_View_Context_Craft : strings.Gift_Upgrade_Upgrade
+                }
                 buttonComponent = ButtonComponent(
                     background: buttonBackground,
                     content: AnyComponentWithIdentity(
                         id: AnyHashable("creatorUpgrade"),
-                        component: AnyComponent(MultilineTextComponent(text: .plain(NSAttributedString(string: creatorUpgrade.isCraft ? strings.Gift_View_Context_Craft : strings.Gift_Upgrade_Upgrade, font: Font.semibold(17.0), textColor: theme.list.itemCheckColors.foregroundColor, paragraphAlignment: .center))))
+                        component: AnyComponent(MultilineTextComponent(text: .plain(NSAttributedString(string: title, font: Font.semibold(17.0), textColor: theme.list.itemCheckColors.foregroundColor, paragraphAlignment: .center))))
                     ),
                     isEnabled: !state.inProgress,
                     displaysProgress: state.inProgress,
@@ -7057,12 +7073,16 @@ public class GiftViewScreen: ViewControllerComponentContainer {
         let gift: StarGift.UniqueGift
         let previewAttributes: [StarGift.UniqueGift.Attribute]
         let isCraft: Bool
+        let price: Int64
+        let transitionFile: TelegramMediaFile?
         let commit: () -> Bool
 
-        public init(gift: StarGift.UniqueGift, previewAttributes: [StarGift.UniqueGift.Attribute], isCraft: Bool = false, commit: @escaping () -> Bool) {
+        public init(gift: StarGift.UniqueGift, previewAttributes: [StarGift.UniqueGift.Attribute], isCraft: Bool = false, price: Int64 = 0, transitionFile: TelegramMediaFile? = nil, commit: @escaping () -> Bool) {
             self.gift = gift
             self.previewAttributes = previewAttributes
             self.isCraft = isCraft
+            self.price = price
+            self.transitionFile = transitionFile
             self.commit = commit
         }
     }

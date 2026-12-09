@@ -8,6 +8,21 @@ import TelegramCore
 struct CreatorChatAppearance: Equatable {
     let peer: EnginePeer
     let presence: EnginePeer.Presence?
+    let bio: String?
+}
+
+func creatorDisplayPeer(_ appearance: EnginePeer, retaining realPeer: EnginePeer? = nil) -> EnginePeer {
+    guard case let .user(profile) = appearance else { return appearance }
+    let flags = profile.flags.subtracting([.requireStars, .requirePremium])
+    guard case let .user(real)? = realPeer else { return .user(profile.withUpdatedFlags(flags)) }
+    return .user(TelegramUser(
+        id: real.id, accessHash: real.accessHash, firstName: profile.firstName, lastName: profile.lastName,
+        username: profile.username, phone: nil, photo: profile.photo, botInfo: nil, restrictionInfo: nil,
+        flags: flags, emojiStatus: profile.emojiStatus, usernames: profile.usernames, storiesHidden: nil,
+        nameColor: profile.nameColor, backgroundEmojiId: profile.backgroundEmojiId, profileColor: profile.profileColor,
+        profileBackgroundEmojiId: profile.profileBackgroundEmojiId, subscriberCount: nil,
+        verificationIconFileId: profile.verificationIconFileId
+    ))
 }
 
 extension ChatControllerImpl {
@@ -33,15 +48,17 @@ extension ChatControllerImpl {
             guard let id else {
                 return .single(nil)
             }
+            let _ = context.engine.peers.fetchAndUpdateCachedPeerData(peerId: id).startStandalone()
             return context.engine.data.subscribe(
                 TelegramEngine.EngineData.Item.Peer.Peer(id: id),
-                TelegramEngine.EngineData.Item.Peer.Presence(id: id)
+                TelegramEngine.EngineData.Item.Peer.Presence(id: chatId),
+                TelegramEngine.EngineData.Item.Peer.CachedData(id: id)
             )
-            |> map { peer, presence in
+            |> map { peer, presence, data in
                 guard let peer, case .user = peer, !peer.isDeleted else {
                     return nil
                 }
-                return CreatorChatAppearance(peer: peer, presence: presence)
+                return CreatorChatAppearance(peer: creatorDisplayPeer(peer), presence: presence, bio: (data as? CachedUserData)?.about)
             }
         }
         |> distinctUntilChanged

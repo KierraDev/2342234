@@ -16,6 +16,7 @@ private enum CreatorModeSection: Int32, SGItemListSection {
     case configuration
     case commands
     case stars
+    case audio
 }
 
 private enum CreatorModeToggle: Hashable {
@@ -28,6 +29,8 @@ private enum CreatorModeLink: Hashable {
     case appearanceProfile
     case addStars
     case starsBalance
+    case audioScene
+    case stopAudioScene
 }
 
 private typealias CreatorModeEntry = SGItemListUIEntry<CreatorModeSection, CreatorModeToggle, AnyHashable, AnyHashable, CreatorModeLink, AnyHashable>
@@ -50,6 +53,7 @@ public func creatorModeSettingsController(context: AccountContext) -> ViewContro
         }
     }
     var presentAmount: (() -> Void)?
+    var presentAudio: (() -> Void)?
     var pushController: ((ViewController) -> Void)?
     let arguments = CreatorModeArguments(context: context, setBoolValue: { setting, value in
         _ = updateSettings { updated in
@@ -61,6 +65,14 @@ public func creatorModeSettingsController(context: AccountContext) -> ViewContro
             }
         }
     }, openDisclosureLink: { link in
+        if link == .audioScene {
+            presentAudio?()
+            return
+        }
+        if link == .stopAudioScene {
+            CreatorAudioPlayback.stop(accountId: accountId)
+            return
+        }
         if link == .starsBalance {
             if let starsContext = context.starsContext {
                 pushController?(context.sharedContext.makeStarsTransactionsScreen(context: context, starsContext: starsContext))
@@ -146,6 +158,9 @@ public func creatorModeSettingsController(context: AccountContext) -> ViewContro
                 entries.append(.header(id: 10, section: .stars, text: balanceTitle, badge: nil))
             }
             entries.append(.disclosure(id: 11, section: .stars, link: .addStars, text: i18n("CreatorMode.AddStars", language)))
+            let russian = language.hasPrefix("ru")
+            entries.append(.disclosure(id: 12, section: .audio, link: .audioScene, text: russian ? "Подарки под трек" : "Gifts to music"))
+            entries.append(.disclosure(id: 13, section: .audio, link: .stopAudioScene, text: russian ? "Остановить сценарий" : "Stop audio scene"))
         }
 
         let controllerState = ItemListControllerState(
@@ -159,6 +174,16 @@ public func creatorModeSettingsController(context: AccountContext) -> ViewContro
         return (controllerState, (listState, arguments))
     }
     let controller = ItemListController(context: context, state: signal)
+    presentAudio = { [weak controller] in
+        guard let controller else { return }
+        let screen = CreatorAudioSceneController(context: context, openChat: { [weak controller] peer in
+            guard let navigation = controller?.navigationController as? NavigationController else { return }
+            context.sharedContext.navigateToChatController(NavigateToChatControllerParams(
+                navigationController: navigation, context: context, chatLocation: .peer(peer), keepStack: .always
+            ))
+        })
+        controller.present(UINavigationController(rootViewController: screen), animated: true)
+    }
     presentAmount = { [weak controller] in
         let strings = context.sharedContext.currentPresentationData.with { $0.strings }
         let title = i18n("CreatorMode.AddStars", strings.baseLanguageCode)

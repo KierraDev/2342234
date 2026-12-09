@@ -5,6 +5,36 @@ import SwiftSignalKit
 import TelegramCore
 
 public enum CreatorCollectibleGift {
+    static func referenceGift(context: AccountContext, slug: String) -> Signal<StarGift.UniqueGift?, NoError> {
+        return context.engine.payments.getUniqueStarGift(slug: slug)
+        |> map(Optional.init)
+        |> `catch` { _ -> Signal<StarGift.UniqueGift?, NoError> in .single(nil) }
+        |> timeout(7.0, queue: .mainQueue(), alternate: .single(nil))
+    }
+
+    static func officialAttributes(context: AccountContext, reference: StarGift.UniqueGift) -> Signal<[StarGift.UniqueGift.Attribute], NoError> {
+        return context.engine.payments.getStarGiftUpgradeAttributes(giftId: reference.giftId)
+        |> map { $0?.filter { attribute in
+            switch attribute {
+            case .pattern, .backdrop: return true
+            default: return false
+            }
+        } }
+        |> filter { $0?.isEmpty == false }
+        |> map { $0 ?? reference.attributes }
+        |> then(.single(reference.attributes))
+        |> timeout(4.0, queue: .mainQueue(), alternate: .single(reference.attributes))
+        |> take(1)
+    }
+
+    static func ringPreview(_ gift: StarGift.UniqueGift) -> StarGift.UniqueGift {
+        let backdrop = gift.attributes.first {
+            if case .backdrop = $0 { return true }
+            return false
+        }
+        return Self.displayGift(gift, backdrop: backdrop, crafted: false)
+    }
+
     public static func lookup(context: AccountContext, command: CreatorGiftCommand, crafted: Bool = false) -> Signal<StarGift.UniqueGift?, NoError> {
         let payments = context.engine.payments
         let slug = command.telegramSlug
@@ -40,6 +70,13 @@ public enum CreatorCollectibleGift {
     public static func savedCraftResult(ledger: CreatorGiftLedger, key: String) -> StarGift.UniqueGift? {
         guard let data = ledger.craftedGift(for: key) else { return nil }
         return try? JSONDecoder().decode(StarGift.UniqueGift.self, from: data)
+    }
+
+    public static func savedUpgradeResult(context: AccountContext, ledger: CreatorGiftLedger, key: String) -> StarGift.UniqueGift? {
+        guard let data = ledger.upgradedGift(for: key),
+              let gift = try? JSONDecoder().decode(StarGift.UniqueGift.self, from: data) else { return nil }
+        CreatorLocalUpgrade.restoreAssets(context: context, gift: gift)
+        return gift
     }
 
     private static func isBlackBackdrop(_ attribute: StarGift.UniqueGift.Attribute) -> Bool {

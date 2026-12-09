@@ -10,10 +10,11 @@ public struct CreatorGiftLedger: Codable, Equatable {
         public let date: Int32
         public let senderName: String
         public let caption: String?
+        public let captionEntities: Data?
         public let giftData: Data
         public let isBear: Bool
 
-        public init(key: String, chatId: Int64, namespace: Int32, messageId: Int32, date: Int32, senderName: String, caption: String?, giftData: Data, isBear: Bool) {
+        public init(key: String, chatId: Int64, namespace: Int32, messageId: Int32, date: Int32, senderName: String, caption: String?, captionEntities: Data? = nil, giftData: Data, isBear: Bool) {
             self.key = key
             self.chatId = chatId
             self.namespace = namespace
@@ -21,6 +22,7 @@ public struct CreatorGiftLedger: Codable, Equatable {
             self.date = date
             self.senderName = senderName
             self.caption = caption
+            self.captionEntities = captionEntities
             self.giftData = giftData
             self.isBear = isBear
         }
@@ -32,13 +34,16 @@ public struct CreatorGiftLedger: Codable, Equatable {
     private var craftingMaterials: Set<String>?
     private var craftedBears: Set<String>?
     private var craftedGiftData: [String: Data]?
+    private var upgradedGiftData: [String: Data]?
+    private var spentStars: Int64?
     private var receivedStars: [String: Int64] = [:]
     private var manualStars: Int64 = 0
 
     public var balance: Int64 {
-        return self.receivedStars.values.reduce(self.manualStars) {
-            min(CreatorChatCommand.maximumStars, $0 + $1)
-        }
+        let spent = self.spentStars ?? 0
+        let limit = CreatorChatCommand.maximumStars + spent
+        let credits = self.receivedStars.values.reduce(self.manualStars) { min(limit, $0 + $1) }
+        return max(0, credits - spent)
     }
 
     public func receivedStars(for id: String) -> Int64? {
@@ -99,6 +104,30 @@ public struct CreatorGiftLedger: Codable, Equatable {
         return self.craftedGiftData?[id]
     }
 
+    public func upgradedGift(for id: String) -> Data? {
+        return self.upgradedGiftData?[id]
+    }
+
+    public static func upgradeGift(_ id: String, result: Data, price: Int64, bearVariant: Int?, accountId: Int64) -> Bool {
+        var committed = false
+        Self.update(accountId: accountId) { ledger in
+            guard ledger.savedProfileGifts?[id] != nil, !ledger.isCraftingMaterial(id),
+                  ledger.craftedGift(for: id) == nil, ledger.upgradedGift(for: id) == nil,
+                  !ledger.upgradedBears.contains(id), price >= 0, ledger.balance >= price else { return }
+            var upgrades = ledger.upgradedGiftData ?? [:]
+            upgrades[id] = result
+            ledger.upgradedGiftData = upgrades
+            if let bearVariant {
+                var variants = ledger.upgradedBearVariants ?? [:]
+                variants[id] = bearVariant
+                ledger.upgradedBearVariants = variants
+            }
+            ledger.spentStars = (ledger.spentStars ?? 0) + price
+            committed = true
+        }
+        return committed
+    }
+
     public static func saveProfileGifts(_ gifts: [ProfileGift], accountId: Int64) {
         guard !gifts.isEmpty else { return }
         Self.update(accountId: accountId) { ledger in
@@ -148,6 +177,7 @@ public struct CreatorGiftLedger: Codable, Equatable {
             guard id != materialId,
                   ledger.savedProfileGifts?[id]?.isBear == true, ledger.savedProfileGifts?[materialId]?.isBear == true,
                   !ledger.upgradedBears.contains(id), !ledger.upgradedBears.contains(materialId),
+                  ledger.upgradedGift(for: id) == nil, ledger.upgradedGift(for: materialId) == nil,
                   !ledger.isCraftingMaterial(id), !ledger.isCraftingMaterial(materialId) else {
                 return
             }
