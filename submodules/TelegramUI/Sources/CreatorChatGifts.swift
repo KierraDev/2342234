@@ -2,7 +2,6 @@ import AccountContext
 import ChatHistoryEntry
 import Foundation
 import GiftViewScreen
-import Postbox
 import SGSimpleSettings
 import SwiftSignalKit
 import TelegramCore
@@ -212,7 +211,7 @@ final class CreatorChatGiftResolver {
     }
 }
 
-private func creatorCaptionEntities(_ message: Message, caption: String?) -> [MessageTextEntity]? {
+private func creatorCaptionEntities(_ message: EngineRawMessage, caption: String?) -> [MessageTextEntity]? {
     guard let caption, let range = message.text.range(of: caption, options: [.backwards, .literal]) else {
         return nil
     }
