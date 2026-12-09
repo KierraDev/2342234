@@ -76,10 +76,11 @@ jobs:
           import gzip, json, os, zipfile
           from pathlib import Path
 
-          assets = sorted(Path('Telegram/CreatorBearAssets').glob('*.tgs'))
-          assert len(assets) == 18
+          bears = sorted(Path('Telegram/CreatorBearAssets').glob('*.tgs'))
+          diamonds = sorted(Path('Telegram/CreatorDiamondAssets').glob('*.tgs'))
+          assert len(bears) == 18 and len(diamonds) == 5
           with zipfile.ZipFile(f'build/artifacts/{os.environ["IPA_ARTIFACT"]}.ipa') as ipa:
-              for asset in assets:
+              for asset in bears + diamonds:
                   data = ipa.read(f'Payload/Swiftgram.app/{asset.name}')
                   assert data == asset.read_bytes(), asset.name
                   animation = json.loads(gzip.decompress(data))
@@ -99,9 +100,29 @@ jobs:
               assert not any(name.endswith('embedded.mobileprovision') or '.appex/' in name for name in ipa.namelist())
           PY
 
-      - name: Upload IPA
+      - name: Package Appetize simulator bundle
+        if: inputs.target != 'iphone'
+        run: |
+          mkdir -p "$RUNNER_TEMP/creator-simulator"
+          unzip -q "build/artifacts/$IPA_ARTIFACT.ipa" -d "$RUNNER_TEMP/creator-simulator"
+          app="$RUNNER_TEMP/creator-simulator/Payload/Swiftgram.app"
+          test "$(/usr/libexec/PlistBuddy -c 'Print DTPlatformName' "$app/Info.plist")" = iphonesimulator
+          /usr/bin/ditto -c -k --keepParent "$app" build/artifacts/Swiftgram-Appetize.zip
+
+      - name: Upload Appetize package
+        if: inputs.target != 'iphone'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Swiftgram-Appetize
+          path: build/artifacts/Swiftgram-Appetize.zip
+          compression-level: 0
+          if-no-files-found: error
+
+      - name: Upload iPhone IPA
+        if: inputs.target == 'iphone'
         uses: actions/upload-artifact@v4
         with:
           name: ${{ env.IPA_ARTIFACT }}
           path: build/artifacts/${{ env.IPA_ARTIFACT }}.ipa
+          compression-level: 0
           if-no-files-found: error

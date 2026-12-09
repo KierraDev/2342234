@@ -55,8 +55,15 @@ public enum CreatorCollectibleGift {
             |> then(.single(nil))
             |> timeout(5.0, queue: .mainQueue(), alternate: .single(nil))
             |> take(1)
-            |> map { backdrop in
-                return Self.displayGift(gift, backdrop: backdrop, crafted: crafted)
+            |> mapToSignal { backdrop -> Signal<StarGift.UniqueGift?, NoError> in
+                if let backdrop {
+                    return .single(Self.displayGift(gift, backdrop: backdrop, crafted: crafted))
+                }
+                return Self.referenceGift(context: context, slug: "PlushPepe-1802")
+                |> map { reference in
+                    guard let officialBlack = reference?.attributes.first(where: Self.isBlackBackdrop) else { return nil }
+                    return Self.displayGift(gift, backdrop: officialBlack, crafted: crafted)
+                }
             }
         }
     }
@@ -64,7 +71,7 @@ public enum CreatorCollectibleGift {
     public static func craftTarget(context: AccountContext, input: String) -> Signal<StarGift.UniqueGift?, NoError> {
         guard let command = CreatorGiftCommand.parseCraftTarget(input) else { return .single(nil) }
         return Self.lookup(context: context, command: command, crafted: true)
-        |> timeout(15.0, queue: .mainQueue(), alternate: .single(nil))
+        |> timeout(20.0, queue: .mainQueue(), alternate: .single(nil))
     }
 
     public static func savedCraftResult(ledger: CreatorGiftLedger, key: String) -> StarGift.UniqueGift? {
@@ -97,10 +104,9 @@ public enum CreatorCollectibleGift {
                 return nil
             }
         }
-        attributes.append(backdrop ?? .backdrop(
-            name: "Black", id: -10_001, innerColor: 0x222222, outerColor: 0x050505,
-            patternColor: 0x525252, textColor: 0xFFFFFF, rarity: .permille(0)
-        ))
+        if let backdrop {
+            attributes.append(backdrop)
+        }
         return StarGift.UniqueGift(
             id: gift.id, giftId: gift.giftId, title: gift.title, number: gift.number, slug: gift.slug, owner: nil,
             attributes: attributes, availability: gift.availability, giftAddress: nil, resellAmounts: nil,

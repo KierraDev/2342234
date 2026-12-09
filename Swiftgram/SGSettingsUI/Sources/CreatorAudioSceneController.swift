@@ -146,7 +146,15 @@ final class CreatorAudioSceneController: UITableViewController, UIDocumentPicker
             }
         case 4:
             self.snap.toggle()
-            self.applyTiming()
+            if self.snap {
+                for index in self.lines.indices {
+                    let start = self.lines[index].time
+                    if let beat = self.beats.min(by: { abs($0 - start) < abs($1 - start) }), abs(beat - start) <= 0.22 {
+                        self.lines[index].time = beat
+                    }
+                }
+                self.lines.sort { $0.time < $1.time }
+            }
             self.refresh()
         default:
             self.edit(self.tr("Пак эмодзи", "Emoji pack"), values: [(self.pack ?? "", "t.me/addemoji/…", .URL)]) { [weak self] values in
