@@ -167,7 +167,7 @@ final class CreatorChatGiftResolver {
                     save(.generic(bear), id: id, caption: caption, isBear: isBear)
                     if let upgraded = CreatorCollectibleGift.savedUpgradeResult(context: self.context, ledger: ledger, key: key) {
                         gifts[id] = creatorUniqueGiftAction(upgraded, caption: caption, entities: captionEntities[id], senderId: senderId)
-                    } else if let craftedGift = CreatorCollectibleGift.savedCraftResult(ledger: ledger, key: key) {
+                    } else if let craftedGift = CreatorCollectibleGift.savedCraftResult(context: self.context, ledger: ledger, key: key) {
                         gifts[id] = creatorUniqueGiftAction(craftedGift, caption: caption, entities: captionEntities[id], senderId: senderId, isCrafted: true)
                     } else if ledger.upgradedBears.contains(key), let catalog {
                         let variant = ledger.bearVariant(for: key) ?? Int(id.id.magnitude)

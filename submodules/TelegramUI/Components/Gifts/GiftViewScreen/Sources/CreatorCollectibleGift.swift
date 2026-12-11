@@ -74,16 +74,16 @@ public enum CreatorCollectibleGift {
         |> timeout(20.0, queue: .mainQueue(), alternate: .single(nil))
     }
 
-    public static func savedCraftResult(ledger: CreatorGiftLedger, key: String) -> StarGift.UniqueGift? {
-        guard let data = ledger.craftedGift(for: key) else { return nil }
-        return try? JSONDecoder().decode(StarGift.UniqueGift.self, from: data)
+    public static func savedCraftResult(context: AccountContext, ledger: CreatorGiftLedger, key: String) -> StarGift.UniqueGift? {
+        guard let data = ledger.craftedGift(for: key),
+              let gift = try? JSONDecoder().decode(StarGift.UniqueGift.self, from: data) else { return nil }
+        return CreatorLocalUpgrade.restoredGift(context: context, gift: gift)
     }
 
     public static func savedUpgradeResult(context: AccountContext, ledger: CreatorGiftLedger, key: String) -> StarGift.UniqueGift? {
         guard let data = ledger.upgradedGift(for: key),
               let gift = try? JSONDecoder().decode(StarGift.UniqueGift.self, from: data) else { return nil }
-        CreatorLocalUpgrade.restoreAssets(context: context, gift: gift)
-        return gift
+        return CreatorLocalUpgrade.restoredGift(context: context, gift: gift)
     }
 
     private static func isBlackBackdrop(_ attribute: StarGift.UniqueGift.Attribute) -> Bool {

@@ -136,25 +136,33 @@ final class GiftsListView: UIView {
     var addToCollection: (() -> Void)?
 
     private func openCreatorGift(_ gift: CreatorProfileGift, presentationData: PresentationData) {
-        let materials = self.creatorGifts.filter { $0.key != gift.key && $0.canCraft }
-        guard gift.canCraft, !materials.isEmpty else {
+        let materials = self.creatorGifts.filter { gift.canCraft(with: $0) }
+        guard !materials.isEmpty else {
             self.openCreatorUpgrade(gift)
             return
         }
 
         let strings = presentationData.strings
         let sheet = ActionSheetController(presentationData: presentationData)
+        var actions: [ActionSheetItem] = [
+            ActionSheetButtonItem(title: strings.Gift_Upgrade_Upgrade, color: .accent, action: { [weak self, weak sheet] in
+                sheet?.dismissAnimated()
+                self?.openCreatorUpgrade(gift)
+            }),
+            ActionSheetButtonItem(title: strings.Gift_View_Context_Craft, color: .accent, action: { [weak self, weak sheet] in
+                guard let self, let sheet else { return }
+                self.selectCreatorCraftMaterial(for: gift, from: materials, in: sheet, presentationData: presentationData)
+            })
+        ]
+        if gift.craftKind == .bear {
+            let title = strings.primaryComponent.languageCode.hasPrefix("ru") ? "Крафт по ссылке" : "Craft from link"
+            actions.append(ActionSheetButtonItem(title: title, color: .accent, action: { [weak self, weak sheet] in
+                guard let self, let sheet else { return }
+                self.selectCreatorCraftMaterial(for: gift, from: materials, in: sheet, presentationData: presentationData, useLink: true)
+            }))
+        }
         sheet.setItemGroups([
-            ActionSheetItemGroup(items: [
-                ActionSheetButtonItem(title: strings.Gift_Upgrade_Upgrade, color: .accent, action: { [weak self, weak sheet] in
-                    sheet?.dismissAnimated()
-                    self?.openCreatorUpgrade(gift)
-                }),
-                ActionSheetButtonItem(title: strings.Gift_View_Context_Craft, color: .accent, action: { [weak self, weak sheet] in
-                    guard let self, let sheet else { return }
-                    self.selectCreatorCraftMaterial(for: gift, from: materials, in: sheet, presentationData: presentationData)
-                })
-            ]),
+            ActionSheetItemGroup(items: actions),
             ActionSheetItemGroup(items: [
                 ActionSheetButtonItem(title: strings.Common_Cancel, color: .accent, action: { [weak sheet] in
                     sheet?.dismissAnimated()
@@ -175,7 +183,7 @@ final class GiftsListView: UIView {
         }))
     }
 
-    private func selectCreatorCraftMaterial(for gift: CreatorProfileGift, from materials: [CreatorProfileGift], in sheet: ActionSheetController, presentationData: PresentationData) {
+    private func selectCreatorCraftMaterial(for gift: CreatorProfileGift, from materials: [CreatorProfileGift], in sheet: ActionSheetController, presentationData: PresentationData, useLink: Bool = false) {
         let strings = presentationData.strings
         let choices: [ActionSheetItem] = materials.map { material in
             let date = Date(timeIntervalSince1970: TimeInterval(material.product.date))
@@ -185,7 +193,22 @@ final class GiftsListView: UIView {
                 guard let sheet else { return }
                 sheet.dismissed = { [weak self] _ in
                     Queue.mainQueue().justDispatch {
-                        self?.requestCreatorCraftTarget(for: gift, consuming: material, presentationData: presentationData)
+                        guard let self else { return }
+                        if useLink {
+                            self.requestCreatorCraftTarget(for: gift, consuming: material, presentationData: presentationData)
+                        } else {
+                            self.creatorCraftLookup.set(gift.upgradeScreen(context: self.context, consuming: material).start(next: { [weak self] screen in
+                                guard let self else { return }
+                                if let screen {
+                                    self.parentController?.push(screen)
+                                } else {
+                                    let alert = textAlertController(context: self.context, title: nil, text: strings.Gift_Craft_Error_NotAvailable, actions: [
+                                        TextAlertAction(type: .defaultAction, title: strings.Common_OK, action: {})
+                                    ])
+                                    self.parentController?.present(alert, in: .window(.root))
+                                }
+                            }))
+                        }
                     }
                 }
                 sheet.dismissAnimated()

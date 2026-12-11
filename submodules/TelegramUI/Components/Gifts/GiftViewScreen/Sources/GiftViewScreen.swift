@@ -3495,9 +3495,14 @@ private final class GiftViewSheetContent: CombinedComponent {
             } else if state.inUpgradePreview, let attributes = state.upgradePreview?.attributes {
                 headerHeight = 246.0
                 headerSubject = .preview(attributes)
-            } else if case let .upgradePreview(_, attributes, _) = component.subject {
+            } else if case let .upgradePreview(base, attributes, _) = component.subject {
                 headerHeight = 246.0
-                headerSubject = .preview(attributes)
+                if !state.inProgress, let local = (controller() as? GiftViewScreen)?.creatorUpgrade,
+                   !local.isCraft, let kind = CreatorLocalUpgrade.kind(for: base.id), kind == .bear || kind == .heart {
+                    headerSubject = .generic(base.file)
+                } else {
+                    headerSubject = .preview(attributes)
+                }
             } else if case let .wearPreview(_, attributes) = component.subject, let attributes {
                 headerHeight = 200.0
                 headerSubject = .preview(attributes)

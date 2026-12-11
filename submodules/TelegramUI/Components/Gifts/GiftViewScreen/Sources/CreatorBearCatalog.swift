@@ -6,6 +6,8 @@ import TelegramCore
 
 public struct CreatorBearCatalog {
     public static let referenceSlug = "PlushPepe-999"
+    // Default issue counts used by local editions until reference data arrives.
+    static let previewAvailability = StarGift.UniqueGift.Availability(issued: 2_825, total: 2_861)
 
     private struct Costume {
         let asset: String
@@ -15,6 +17,11 @@ public struct CreatorBearCatalog {
         let inner: Int32
         let outer: Int32
         let accent: Int32
+        var modelRevision: Int64 = 1
+        var telegramBackdropId: Int32? = nil
+        var textColor: Int32 = 0xFFFFFF
+        var patternPermille: Int32 = 167
+        var backdropPermille: Int32 = 167
     }
 
     private static let costumes: [Costume] = [
@@ -31,11 +38,15 @@ public struct CreatorBearCatalog {
         .init(asset: "berry", model: "Berry", pattern: "Heart", backdrop: "Rose Quartz",
               inner: 0xBA618F, outer: 0x662951, accent: 0xFFC6DC),
         .init(asset: "new_year", model: "New Year", pattern: "Bell", backdrop: "Evergreen",
-              inner: 0x426F63, outer: 0x16383B, accent: 0xE3D0A0),
+              inner: 0x426F63, outer: 0x16383B, accent: 0xE3D0A0, modelRevision: 8),
         .init(asset: "123", model: "123", pattern: "Palm", backdrop: "Neon Sunset",
               inner: 0x9B5E92, outer: 0x462B65, accent: 0xFFD8B6),
         .init(asset: "grinch", model: "Grinch", pattern: "Snow Flurries", backdrop: "Winter Night",
-              inner: 0x343A36, outer: 0x212623, accent: 0xDBE9E4)
+              inner: 0x343A36, outer: 0x212623, accent: 0xDBE9E4),
+        .init(asset: "santa", model: "Santa", pattern: "Snowflake", backdrop: "Fire Engine",
+              inner: 0xF05F4F, outer: 0xC43949, accent: 0x690009, modelRevision: 15, telegramBackdropId: 73, textColor: 0xFFB7A6, patternPermille: 5, backdropPermille: 15),
+        .init(asset: "valentine", model: "Hello Kitty", pattern: "Loving Heart", backdrop: "Raspberry",
+              inner: 0xE07B85, outer: 0xB65980, accent: 0x890638, telegramBackdropId: 28, textColor: 0xFFD6E6)
     ]
 
     private struct Variant {
@@ -47,9 +58,7 @@ public struct CreatorBearCatalog {
     private let variants: [Variant]
     private static let legacyCostumeCount = 6
     private static let holidayCostumeCount = 8
-    // Keep an older cached model separate from this set of bundled animations.
-    private static let modelRevision: Int64 = 1
-
+    private static let grinchCostumeCount = 9
     public var previewAttributes: [StarGift.UniqueGift.Attribute] {
         return self.variants.flatMap { [$0.model, $0.pattern, $0.backdrop] }
     }
@@ -58,8 +67,7 @@ public struct CreatorBearCatalog {
         var variants: [Variant] = []
         for (index, costume) in Self.costumes.enumerated() {
             let resourceId = Int64(-8_472_100 - 2 * index)
-            let revision = costume.asset == "new_year" ? Self.modelRevision + 7 : Self.modelRevision
-            let modelResourceId = resourceId - 1_000 * revision
+            let modelResourceId = resourceId - 1_000 * costume.modelRevision
             let patternResourceId = costume.asset == "new_year" ? modelResourceId - 1 : resourceId - 1
             let modelName = costume.asset == "123" ? costume.asset : "creator_bear_\(costume.asset)_model"
             guard let model = Self.file(context: context, named: modelName, id: modelResourceId),
@@ -68,32 +76,59 @@ public struct CreatorBearCatalog {
             }
             variants.append(Variant(
                 model: .model(name: costume.model, file: model, rarity: .permille(167), crafted: false),
-                pattern: .pattern(name: costume.pattern, file: pattern, rarity: .permille(167)),
-                backdrop: .backdrop(name: costume.backdrop, id: -Int32(index + 1), innerColor: costume.inner,
-                                    outerColor: costume.outer, patternColor: costume.accent, textColor: 0xFFFFFF,
-                                    rarity: .permille(167))
+                pattern: .pattern(name: costume.pattern, file: pattern, rarity: .permille(costume.patternPermille)),
+                backdrop: .backdrop(name: costume.backdrop, id: costume.telegramBackdropId ?? -Int32(index + 1), innerColor: costume.inner,
+                                    outerColor: costume.outer, patternColor: costume.accent, textColor: costume.textColor,
+                                    rarity: .permille(costume.backdropPermille))
             ))
         }
         self.variants = variants
     }
 
-    public func gift(_ bear: StarGift.Gift, id: EngineMessage.Id, variant: Int, crafted: Bool = false, officialAttributes: [StarGift.UniqueGift.Attribute]? = nil) -> StarGift.UniqueGift {
-        let count: Int
-        let ordinal: Int
-        if CreatorGiftLedger.usesGrinchCatalog(variant: variant) {
-            count = self.variants.count
-            ordinal = (variant - CreatorGiftLedger.grinchCatalogVariantStart) + Self.holidayCostumeCount
-        } else if variant < 0 {
-            count = Self.holidayCostumeCount
-            ordinal = -(variant + 1) + Self.legacyCostumeCount
-        } else {
-            count = Self.legacyCostumeCount
-            ordinal = variant
+    func restoringModel(in gift: StarGift.UniqueGift) -> StarGift.UniqueGift {
+        var attributes = gift.attributes
+        for (index, attribute) in attributes.enumerated() {
+            guard case let .model(name, saved, rarity, crafted) = attribute,
+                  let costumeIndex = Self.costumes.firstIndex(where: { $0.model == name }),
+                  case let .model(_, bundled, _, _) = self.variants[costumeIndex].model,
+                  saved.fileId != bundled.fileId else { continue }
+            attributes[index] = .model(name: name, file: bundled, rarity: rarity, crafted: crafted)
+            return gift.withAttributes(attributes)
         }
+        return gift
+    }
+
+    private func selection(for variant: Int) -> (ordinal: Int, count: Int) {
+        if CreatorGiftLedger.usesSeasonalCatalog(variant: variant) {
+            return (variant - CreatorGiftLedger.seasonalCatalogVariantStart + Self.grinchCostumeCount, self.variants.count)
+        }
+        if CreatorGiftLedger.usesGrinchCatalog(variant: variant) {
+            return (variant - CreatorGiftLedger.grinchCatalogVariantStart + Self.holidayCostumeCount, Self.grinchCostumeCount)
+        } else if variant < 0 {
+            return (-(variant + 1) + Self.legacyCostumeCount, Self.holidayCostumeCount)
+        } else {
+            return (variant, Self.legacyCostumeCount)
+        }
+    }
+
+    static func randomVariant() -> Int {
+        CreatorGiftLedger.seasonalCatalogVariantStart + Int.random(in: Self.costumes.indices)
+    }
+
+    func hasBundledAppearance(for variant: Int) -> Bool {
+        let (ordinal, count) = self.selection(for: variant)
+        return Self.costumes[ordinal % count].telegramBackdropId != nil
+    }
+
+    public func gift(_ bear: StarGift.Gift, id: EngineMessage.Id, variant: Int, crafted: Bool = false, officialAttributes: [StarGift.UniqueGift.Attribute]? = nil) -> StarGift.UniqueGift {
+        let (ordinal, count) = self.selection(for: variant)
         let modelIndex = ordinal % count
         let cycle = ordinal / count
         let patternIndex = (modelIndex + cycle % count) % count
         let backdropIndex = (modelIndex + cycle / count % count) % count
+        let appearance = Self.costumes[modelIndex].telegramBackdropId != nil
+            ? [self.variants[modelIndex].pattern, self.variants[modelIndex].backdrop]
+            : (officialAttributes ?? [self.variants[patternIndex].pattern, self.variants[backdropIndex].backdrop])
         let serial = Int32(clamping: id.id.magnitude)
         var model = self.variants[modelIndex].model
         if crafted, case let .model(name, file, rarity, _) = model {
@@ -102,9 +137,8 @@ public struct CreatorBearCatalog {
         return StarGift.UniqueGift(
             id: -Int64(serial) - 1, giftId: bear.id, title: bear.title ?? "Teddy Bear", number: serial,
             slug: "creator-preview-bear-\(serial)", owner: nil,
-            attributes: [model] + (officialAttributes ?? [self.variants[patternIndex].pattern, self.variants[backdropIndex].backdrop]),
-            // Snapshot from t.me/nft/PlushPepe-999, used until the live data arrives.
-            availability: .init(issued: 2_825, total: 2_861),
+            attributes: [model] + appearance,
+            availability: Self.previewAvailability,
             giftAddress: nil, resellAmounts: nil, resellForTonOnly: false, releasedBy: nil,
             valueAmount: nil, valueCurrency: nil, valueUsdAmount: nil, flags: [], themePeerId: nil,
             peerColor: nil, hostPeerId: nil, minOfferStars: nil, craftChancePermille: nil
@@ -139,8 +173,24 @@ public struct CreatorProfileGift {
     public let product: ProfileGiftsContext.State.StarGift
     private let record: CreatorGiftLedger.ProfileGift
 
-    public var canCraft: Bool {
-        return self.record.isBear && self.product.canUpgrade
+    public var craftKind: CreatorLocalUpgrade.Kind? {
+        guard self.product.canUpgrade, case let .generic(base) = self.product.gift,
+              let kind = CreatorLocalUpgrade.kind(for: base.id), kind == .bear || kind == .heart else { return nil }
+        return kind
+    }
+
+    public func canCraft(with material: CreatorProfileGift) -> Bool {
+        guard let kind = self.craftKind else { return false }
+        return self.key != material.key && material.craftKind == kind
+    }
+
+    private func commitCraft(consuming material: CreatorProfileGift, result: Data, accountId: Int64) -> Bool {
+        guard self.canCraft(with: material), case let .generic(base) = self.product.gift else { return false }
+        return CreatorGiftLedger.craftGift(self.key, consuming: material.key, result: result, accountId: accountId) { record in
+            guard let gift = try? JSONDecoder().decode(StarGift.self, from: record.giftData),
+                  case let .generic(saved) = gift else { return false }
+            return saved.id == base.id
+        }
     }
 
     private static func messageId(_ record: CreatorGiftLedger.ProfileGift) -> EngineMessage.Id {
@@ -161,7 +211,7 @@ public struct CreatorProfileGift {
                 guard var gift = try? decoder.decode(StarGift.self, from: record.giftData) else { return nil }
                 if let upgraded = CreatorCollectibleGift.savedUpgradeResult(context: context, ledger: ledger, key: record.key) {
                     gift = .unique(upgraded)
-                } else if let craftedGift = CreatorCollectibleGift.savedCraftResult(ledger: ledger, key: record.key) {
+                } else if let craftedGift = CreatorCollectibleGift.savedCraftResult(context: context, ledger: ledger, key: record.key) {
                     gift = .unique(craftedGift)
                 } else if ledger.upgradedBears.contains(record.key), case let .generic(bear) = gift {
                     if catalog == nil {
@@ -206,15 +256,14 @@ public struct CreatorProfileGift {
                 return GiftViewScreen(context: context, subject: .profileGift(context.account.peerId, self.product))
             }
             let accountId = context.account.peerId.id._internalGetInt64Value()
-            let variant = CreatorGiftLedger.nextBearVariant(for: self.key, accountId: accountId)
             if let craft {
-                guard let result = try? JSONEncoder().encode(craft.gift) else { return nil }
+                guard self.canCraft(with: craft.material), let result = try? JSONEncoder().encode(craft.gift) else { return nil }
                 let attributes = craft.gift.attributes
                 return GiftViewScreen(
                     context: context,
                     subject: .upgradePreview(bear, attributes, self.record.senderName),
                     creatorUpgrade: .init(gift: craft.gift, previewAttributes: attributes, isCraft: true, commit: {
-                        CreatorGiftLedger.craftBear(self.key, consuming: craft.material.key, variant: variant, result: result, accountId: accountId)
+                        self.commitCraft(consuming: craft.material, result: result, accountId: accountId)
                     })
                 )
             }
@@ -222,22 +271,35 @@ public struct CreatorProfileGift {
         }
     }
 
-    public func upgradeScreen(context: AccountContext) -> Signal<GiftViewScreen?, NoError> {
+    public func upgradeScreen(context: AccountContext, consuming material: CreatorProfileGift? = nil) -> Signal<GiftViewScreen?, NoError> {
         guard case let .generic(base) = self.product.gift, self.product.canUpgrade,
               let kind = CreatorLocalUpgrade.kind(for: base.id) else {
             return .single(self.makeScreen(context: context))
         }
         let accountId = context.account.peerId.id._internalGetInt64Value()
-        let variant = kind == .bear ? CreatorGiftLedger.nextBearVariant(for: self.key, accountId: accountId) : nil
-        return CreatorLocalUpgrade.resolve(context: context, base: base, kind: kind, id: Self.messageId(self.record), bearVariant: variant)
+        if let material, !self.canCraft(with: material) { return .single(nil) }
+        let variant = kind == .bear ? CreatorBearCatalog.randomVariant() : nil
+        return CreatorLocalUpgrade.resolve(context: context, base: base, kind: kind, id: Self.messageId(self.record), bearVariant: variant, crafted: material != nil)
         |> deliverOnMainQueue
         |> map { result in
             guard let result, let data = try? JSONEncoder().encode(result) else { return nil }
+            let preview: [StarGift.UniqueGift.Attribute]
+            switch kind {
+            case .bear:
+                preview = CreatorBearCatalog(context: context)?.previewAttributes ?? result.attributes
+            case .heart:
+                preview = CreatorHeartCatalog.preview(context: context)
+            case .ring, .diamond:
+                preview = result.attributes
+            }
             return GiftViewScreen(
-                context: context, subject: .upgradePreview(base, result.attributes, self.record.senderName),
-                creatorUpgrade: .init(gift: result, previewAttributes: result.attributes, price: kind.price,
+                context: context, subject: .upgradePreview(base, preview, self.record.senderName),
+                creatorUpgrade: .init(gift: result, previewAttributes: preview, isCraft: material != nil, price: kind.price,
                                       transitionFile: kind == .diamond ? CreatorLocalUpgrade.shatterFile(context: context) : nil, commit: {
-                    CreatorGiftLedger.upgradeGift(self.key, result: data, price: kind.price, bearVariant: variant, accountId: accountId)
+                    if let material {
+                        return self.commitCraft(consuming: material, result: data, accountId: accountId)
+                    }
+                    return CreatorGiftLedger.upgradeGift(self.key, result: data, price: kind.price, bearVariant: variant, accountId: accountId)
                 }),
                 creatorReferenceSlug: kind == .bear ? CreatorBearCatalog.referenceSlug : nil
             )

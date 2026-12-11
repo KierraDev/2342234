@@ -6,7 +6,7 @@ import TelegramCore
 
 public enum CreatorLocalUpgrade {
     public enum Kind: Equatable {
-        case bear, diamond, ring
+        case bear, diamond, ring, heart
 
         var price: Int64 { self == .ring ? 100 : 0 }
 
@@ -21,10 +21,18 @@ public enum CreatorLocalUpgrade {
         if giftId == CreatorChatCommand.regularGiftAliases["bear"] { return .bear }
         if giftId == CreatorChatCommand.regularGiftAliases["diamond"] { return .diamond }
         if giftId == CreatorChatCommand.regularGiftAliases["ring"] { return .ring }
+        if giftId == CreatorChatCommand.regularGiftAliases["heart"] { return .heart }
         return nil
     }
 
-    static func resolve(context: AccountContext, base: StarGift.Gift, kind: Kind, id: EngineMessage.Id, bearVariant: Int?) -> Signal<StarGift.UniqueGift?, NoError> {
+    static func resolve(context: AccountContext, base: StarGift.Gift, kind: Kind, id: EngineMessage.Id, bearVariant: Int?, crafted: Bool = false) -> Signal<StarGift.UniqueGift?, NoError> {
+        if kind == .heart {
+            let serial = Int32(clamping: id.id.magnitude)
+            return .single(CreatorHeartCatalog.gift(context: context, giftId: base.id, number: serial, crafted: crafted))
+        }
+        if let variant = bearVariant, let catalog = CreatorBearCatalog(context: context), catalog.hasBundledAppearance(for: variant) {
+            return .single(catalog.gift(base, id: id, variant: variant, crafted: crafted))
+        }
         return CreatorCollectibleGift.referenceGift(context: context, slug: kind.reference)
         |> mapToSignal { reference -> Signal<StarGift.UniqueGift?, NoError> in
             guard let reference else { return .single(nil) }
@@ -40,7 +48,7 @@ public enum CreatorLocalUpgrade {
                 let serial = Int(id.id.magnitude)
                 let official = [patterns[serial % patterns.count], backdrops[(serial / patterns.count + serial) % backdrops.count]]
                 if let variant = bearVariant {
-                    return CreatorBearCatalog(context: context)?.gift(base, id: id, variant: variant, officialAttributes: official)
+                    return CreatorBearCatalog(context: context)?.gift(base, id: id, variant: variant, crafted: crafted, officialAttributes: official)
                 }
                 let index = serial % Self.diamondNames.count
                 let name = Self.diamondNames[index]
@@ -57,12 +65,15 @@ public enum CreatorLocalUpgrade {
         }
     }
 
-    static func restoreAssets(context: AccountContext, gift: StarGift.UniqueGift) {
+    static func restoredGift(context: AccountContext, gift: StarGift.UniqueGift) -> StarGift.UniqueGift {
         if gift.slug.hasPrefix("creator-preview-bear-") {
-            _ = CreatorBearCatalog(context: context)
+            return CreatorBearCatalog(context: context)?.restoringModel(in: gift) ?? gift
         } else if gift.slug.hasPrefix("creator-preview-diamond-") {
             _ = Self.diamondFile(context: context, index: Int(gift.number.magnitude) % Self.diamondNames.count)
+        } else if gift.slug.hasPrefix("creator-preview-heart-") {
+            return CreatorHeartCatalog.restore(context: context, gift: gift)
         }
+        return gift
     }
 
     static func shatterFile(context: AccountContext) -> TelegramMediaFile? {

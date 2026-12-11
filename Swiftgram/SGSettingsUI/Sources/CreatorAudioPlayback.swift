@@ -23,17 +23,19 @@ final class CreatorAudioPlayback {
     private let peer: EnginePeer
     private let directory: URL
     private let player: AVAudioPlayer
+    private let clip: Range<Double>
     private let cues: [CreatorAudioLine]
     private let emojis: [Emoji]
     private var timer: Foundation.Timer?
     private var next = 0
     private let accountId: Int64
 
-    init(context: AccountContext, peer: EnginePeer, url: URL, directory: URL, cues: [CreatorAudioLine], emoji: [Emoji]) throws {
+    init(context: AccountContext, peer: EnginePeer, url: URL, directory: URL, clip: Range<Double>, cues: [CreatorAudioLine], emoji: [Emoji]) throws {
         self.context = context
         self.peer = peer
         self.directory = directory
         self.player = try AVAudioPlayer(contentsOf: url)
+        self.clip = clip
         self.cues = cues.sorted { $0.time < $1.time }
         self.emojis = emoji
         self.accountId = context.account.peerId.id._internalGetInt64Value()
@@ -47,6 +49,7 @@ final class CreatorAudioPlayback {
 
     func start() {
         Self.stop(accountId: self.accountId)
+        self.player.currentTime = self.clip.lowerBound
         guard self.player.play() else { return }
         Self.active[self.accountId] = self
         let timer = Foundation.Timer(timeInterval: 0.02, repeats: true) { [weak self] _ in self?.tick() }
@@ -70,6 +73,9 @@ final class CreatorAudioPlayback {
             return
         }
         let time = self.player.currentTime
+        defer {
+            if time >= self.clip.upperBound { Self.stop(accountId: self.accountId) }
+        }
         while self.next < self.cues.count && self.cues[self.next].time <= time {
             let cue = self.cues[self.next]
             var command = cue.gift + " " + cue.text

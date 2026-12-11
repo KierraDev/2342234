@@ -140,20 +140,15 @@ public struct CreatorGiftLedger: Codable, Equatable {
     }
 
     public static let grinchCatalogVariantStart = Int.min
+    // Keep saved ordinals tied to the catalogue that originally issued them.
+    public static let seasonalCatalogVariantStart = Int.min / 2 + 1
+
+    public static func usesSeasonalCatalog(variant: Int) -> Bool {
+        return (seasonalCatalogVariantStart ..< Int.min / 4).contains(variant)
+    }
 
     public static func usesGrinchCatalog(variant: Int) -> Bool {
         return variant <= Int.min / 2
-    }
-
-    public static func nextBearVariant(for id: String, accountId: Int64) -> Int {
-        let ledger = Self.load(accountId: accountId)
-        if let variant = ledger.bearVariant(for: id) {
-            return variant
-        }
-        let grinchCatalogSelections = ledger.upgradedBearVariants?.values.filter {
-            Self.usesGrinchCatalog(variant: $0)
-        }.count ?? 0
-        return Self.grinchCatalogVariantStart + grinchCatalogSelections
     }
 
     @discardableResult
@@ -171,26 +166,21 @@ public struct CreatorGiftLedger: Codable, Equatable {
         return committed
     }
 
-    public static func craftBear(_ id: String, consuming materialId: String, variant: Int, result: Data, accountId: Int64) -> Bool {
+    public static func craftGift(_ id: String, consuming materialId: String, result: Data, accountId: Int64, matchesBase: (ProfileGift) -> Bool) -> Bool {
         var committed = false
         Self.update(accountId: accountId) { ledger in
             guard id != materialId,
-                  ledger.savedProfileGifts?[id]?.isBear == true, ledger.savedProfileGifts?[materialId]?.isBear == true,
+                  let source = ledger.savedProfileGifts?[id], let material = ledger.savedProfileGifts?[materialId],
+                  matchesBase(source), matchesBase(material),
+                  ledger.craftedGift(for: id) == nil, ledger.craftedGift(for: materialId) == nil,
                   !ledger.upgradedBears.contains(id), !ledger.upgradedBears.contains(materialId),
                   ledger.upgradedGift(for: id) == nil, ledger.upgradedGift(for: materialId) == nil,
                   !ledger.isCraftingMaterial(id), !ledger.isCraftingMaterial(materialId) else {
                 return
             }
-            var variants = ledger.upgradedBearVariants ?? [:]
-            variants[id] = variant
-            ledger.upgradedBearVariants = variants
-            ledger.upgradedBears.insert(id)
             var materials = ledger.craftingMaterials ?? []
             materials.insert(materialId)
             ledger.craftingMaterials = materials
-            var crafted = ledger.craftedBears ?? []
-            crafted.insert(id)
-            ledger.craftedBears = crafted
             var results = ledger.craftedGiftData ?? [:]
             results[id] = result
             ledger.craftedGiftData = results

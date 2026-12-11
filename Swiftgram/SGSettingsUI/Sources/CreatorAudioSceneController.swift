@@ -16,6 +16,10 @@ final class CreatorAudioSceneController: UITableViewController, UIDocumentPicker
     private var directory: URL?
     private var audio: URL?
     private var duration = 0.0
+    private var clip = 0.0 ..< 0.0
+    private var selectedCues: [CreatorAudioLine] {
+        self.lines.filter { !$0.gift.isEmpty && self.clip.contains($0.time) }
+    }
     private var words: [CreatorAudioWord] = []
     private var beats: [Double] = []
     private var lines: [CreatorAudioLine] = []
@@ -60,14 +64,14 @@ final class CreatorAudioSceneController: UITableViewController, UIDocumentPicker
     @objc private func close() { self.dismiss(animated: true) }
 
     private func refresh() {
-        self.navigationItem.rightBarButtonItem?.isEnabled = !self.busy && self.audio != nil && self.lines.contains { !$0.gift.isEmpty }
+        self.navigationItem.rightBarButtonItem?.isEnabled = !self.busy && !self.selectedCues.isEmpty
         self.tableView.reloadData()
     }
 
     override func numberOfSections(in tableView: UITableView) -> Int { 2 }
 
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        return section == 0 ? 6 : self.lines.count + 1
+        return section == 0 ? 7 : self.lines.count + 1
     }
 
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
@@ -84,6 +88,10 @@ final class CreatorAudioSceneController: UITableViewController, UIDocumentPicker
         cell.accessoryType = .disclosureIndicator
         if indexPath.section == 0 {
             switch indexPath.row {
+            case 6:
+                cell.textLabel?.text = self.tr("Фрагмент трека", "Track range")
+                cell.detailTextLabel?.text = self.audio == nil ? nil : String(format: "%.2f – %.2f s", self.clip.lowerBound, self.clip.upperBound)
+                cell.isUserInteractionEnabled = self.audio != nil
             case 0:
                 cell.textLabel?.text = self.tr("Выбрать аудио", "Choose audio")
                 cell.detailTextLabel?.text = self.audio?.lastPathComponent
@@ -121,6 +129,21 @@ final class CreatorAudioSceneController: UITableViewController, UIDocumentPicker
             return
         }
         switch indexPath.row {
+        case 6:
+            guard self.audio != nil else { return }
+            self.edit(self.tr("Начало и конец в секундах", "Start and end in seconds"), values: [
+                (String(self.clip.lowerBound), self.tr("Начало", "Start"), .decimalPad),
+                (String(self.clip.upperBound), self.tr("Конец", "End"), .decimalPad)
+            ]) { [weak self] values in
+                guard let self else { return }
+                guard let start = self.seconds(values[0]), let end = self.seconds(values[1]),
+                      start >= 0, start < end, end <= self.duration else {
+                    self.alert(self.tr("Укажи начало и конец в пределах трека.", "Choose a start before the end within the track duration."))
+                    return
+                }
+                self.clip = start ..< end
+                self.refresh()
+            }
         case 0:
             let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.audio], asCopy: false)
             picker.delegate = self
@@ -180,7 +203,7 @@ final class CreatorAudioSceneController: UITableViewController, UIDocumentPicker
     }
 
     private func editLine(_ index: Int) {
-        let line = self.lines.indices.contains(index) ? self.lines[index] : .init(time: 0, text: "")
+        let line = self.lines.indices.contains(index) ? self.lines[index] : .init(time: self.clip.lowerBound, text: "")
         self.edit(self.tr("Строка, подарок и время", "Lyric, gift and cue time"), values: [
             (line.text, self.tr("Подпись подарка", "Gift caption"), .default),
             (line.gift, "heart / LowRider-777", .default),
@@ -247,6 +270,7 @@ final class CreatorAudioSceneController: UITableViewController, UIDocumentPicker
                 if let copyError { throw copyError }
                 let file = try AVAudioFile(forReading: target)
                 let duration = Double(file.length) / file.processingFormat.sampleRate
+                guard duration.isFinite, duration > 0 else { throw CocoaError(.fileReadCorruptFile) }
                 let beats = try CreatorAudioAnalysis.beats(audio: target)
                 DispatchQueue.main.async { [weak self] in
                     guard let self else { try? FileManager.default.removeItem(at: directory); return }
@@ -254,6 +278,7 @@ final class CreatorAudioSceneController: UITableViewController, UIDocumentPicker
                     self.directory = directory
                     self.audio = target
                     self.duration = duration
+                    self.clip = 0 ..< duration
                     self.beats = beats
                     self.words = []
                     self.lines = []
@@ -345,7 +370,7 @@ final class CreatorAudioSceneController: UITableViewController, UIDocumentPicker
             self.alert(self.tr("Выбери чат и профиль в Creator Mode.", "Choose a chat and an appearance profile in Creator Mode."))
             return
         }
-        let cues = self.lines.filter { !$0.gift.isEmpty }
+        let cues = self.selectedCues
         guard !cues.isEmpty else { return }
         let peerId = EnginePeer.Id(namespace: Namespaces.Peer.CloudUser, id: ._internalFromInt64Value(target))
         self.busy = true
@@ -360,7 +385,7 @@ final class CreatorAudioSceneController: UITableViewController, UIDocumentPicker
                 return
             }
             do {
-                let session = try CreatorAudioPlayback(context: self.context, peer: plan.peer, url: audio, directory: directory, cues: plan.cues, emoji: plan.emoji)
+                let session = try CreatorAudioPlayback(context: self.context, peer: plan.peer, url: audio, directory: directory, clip: self.clip, cues: plan.cues, emoji: plan.emoji)
                 self.directory = nil
                 let openChat = self.openChat
                 self.dismiss(animated: true) {
