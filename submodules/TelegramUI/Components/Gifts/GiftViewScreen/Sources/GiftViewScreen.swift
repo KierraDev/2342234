@@ -2618,7 +2618,14 @@ private final class GiftViewSheetContent: CombinedComponent {
                     self.inProgress = false
                     self.updated()
                     let presentationData = self.context.sharedContext.currentPresentationData.with { $0 }
-                    let text = presentationData.strings.baseLanguageCode.hasPrefix("ru") ? "Улучшение недоступно. Проверьте баланс звёзд Creator Mode." : "Upgrade unavailable. Check your Creator Mode Stars balance."
+                    let russian = presentationData.strings.baseLanguageCode.hasPrefix("ru")
+                    let balance = CreatorLocalUpgrade.availableStars(context: self.context)
+                    let text: String
+                    if balance < creatorUpgrade.price {
+                        text = russian ? "Для улучшения нужно \(creatorUpgrade.price) звёзд. На балансе Creator Mode — \(balance)." : "This upgrade requires \(creatorUpgrade.price) Stars. Creator Mode balance: \(balance)."
+                    } else {
+                        text = creatorUpgrade.isCraft ? presentationData.strings.Gift_Craft_Error_NotAvailable : (russian ? "Подарок уже изменился. Откройте его заново." : "This gift has changed. Open it again.")
+                    }
                     let alert = textAlertController(context: self.context, title: nil, text: text, actions: [
                         TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})
                     ])
@@ -5851,33 +5858,21 @@ private final class GiftViewSheetContent: CombinedComponent {
                                 }
                             }
                         })
-            } else if showUpgradePreview, let giftController = controller() as? GiftViewScreen, let creatorUpgrade = giftController.creatorUpgrade {
-                let title: String
-                if creatorUpgrade.price > 0 {
-                    let price = presentationStringsFormattedNumber(Int32(clamping: creatorUpgrade.price), environment.dateTimeFormat.groupingSeparator)
-                    title = strings.Gift_Upgrade_UpgradeFor("★ \(price)").string
-                } else {
-                    title = creatorUpgrade.isCraft ? strings.Gift_View_Context_Craft : strings.Gift_Upgrade_Upgrade
-                }
-                buttonComponent = ButtonComponent(
-                    background: buttonBackground,
-                    content: AnyComponentWithIdentity(
-                        id: AnyHashable("creatorUpgrade"),
-                        component: AnyComponent(MultilineTextComponent(text: .plain(NSAttributedString(string: title, font: Font.semibold(17.0), textColor: theme.list.itemCheckColors.foregroundColor, paragraphAlignment: .center))))
-                    ),
-                    isEnabled: !state.inProgress,
-                    displaysProgress: state.inProgress,
-                    action: { [weak state] in
-                        state?.commitUpgrade()
-                    }
-                )
-            } else if state.inUpgradePreview {
+            } else if state.inUpgradePreview || (showUpgradePreview && (controller() as? GiftViewScreen)?.creatorUpgrade != nil) {
+                let localUpgrade = (controller() as? GiftViewScreen)?.creatorUpgrade
                 if state.cachedStarImage == nil || state.cachedStarImage?.1 !== theme {
                     state.cachedStarImage = (generateTintedImage(image: UIImage(bundleImageName: "Item List/PremiumIcon"), color: theme.list.itemCheckColors.foregroundColor)!, theme)
                 }
                 var buttonTitleItems: [AnyComponentWithIdentity<Empty>] = []
                 var upgradeString = strings.Gift_Upgrade_Upgrade
-                if !incoming {
+                if let localUpgrade {
+                    if localUpgrade.isCraft {
+                        upgradeString = strings.Gift_View_Context_Craft
+                    } else if localUpgrade.price > 0 {
+                        let price = presentationStringsFormattedNumber(Int32(clamping: localUpgrade.price), environment.dateTimeFormat.groupingSeparator)
+                        upgradeString = strings.Gift_Upgrade_UpgradeFor(" # \(price)").string
+                    }
+                } else if !incoming {
                     let upgradeStars: Int64?
                     if let stars = state.effectiveUpgradePrice?.stars {
                         upgradeStars = stars
@@ -6027,10 +6022,10 @@ private final class GiftViewSheetContent: CombinedComponent {
                             id: AnyHashable("upgrade"),
                             component: AnyComponent(VStack(buttonTitleItems, spacing: 1.0))
                         ),
-                        isEnabled: true,
+                        isEnabled: localUpgrade == nil || !state.inProgress,
                         displaysProgress: state.inProgress,
                         action: { [weak state] in
-                            if canGiftUpgrade {
+                            if localUpgrade == nil && canGiftUpgrade {
                                 state?.commitPrepaidUpgrade()
                             } else {
                                 state?.commitUpgrade()

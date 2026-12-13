@@ -135,93 +135,74 @@ final class GiftsListView: UIView {
     var contextAction: ((ProfileGiftsContext.State.StarGift, UIView, ContextGesture) -> Void)?
     var addToCollection: (() -> Void)?
 
-    private func openCreatorGift(_ gift: CreatorProfileGift, presentationData: PresentationData) {
-        let materials = self.creatorGifts.filter { gift.canCraft(with: $0) }
-        guard !materials.isEmpty else {
-            self.openCreatorUpgrade(gift)
-            return
-        }
-
-        let strings = presentationData.strings
-        let sheet = ActionSheetController(presentationData: presentationData)
-        var actions: [ActionSheetItem] = [
-            ActionSheetButtonItem(title: strings.Gift_Upgrade_Upgrade, color: .accent, action: { [weak self, weak sheet] in
-                sheet?.dismissAnimated()
-                self?.openCreatorUpgrade(gift)
-            }),
-            ActionSheetButtonItem(title: strings.Gift_View_Context_Craft, color: .accent, action: { [weak self, weak sheet] in
-                guard let self, let sheet else { return }
-                self.selectCreatorCraftMaterial(for: gift, from: materials, in: sheet, presentationData: presentationData)
-            })
-        ]
-        if gift.craftKind == .bear {
-            let title = strings.primaryComponent.languageCode.hasPrefix("ru") ? "Крафт по ссылке" : "Craft from link"
-            actions.append(ActionSheetButtonItem(title: title, color: .accent, action: { [weak self, weak sheet] in
-                guard let self, let sheet else { return }
-                self.selectCreatorCraftMaterial(for: gift, from: materials, in: sheet, presentationData: presentationData, useLink: true)
-            }))
-        }
-        sheet.setItemGroups([
-            ActionSheetItemGroup(items: actions),
-            ActionSheetItemGroup(items: [
-                ActionSheetButtonItem(title: strings.Common_Cancel, color: .accent, action: { [weak sheet] in
-                    sheet?.dismissAnimated()
-                })
-            ])
-        ])
-        self.parentController?.present(sheet, in: .window(.root))
-    }
-
-    private func openCreatorUpgrade(_ gift: CreatorProfileGift) {
-        self.creatorCraftLookup.set(gift.upgradeScreen(context: self.context).start(next: { [weak self] screen in
-            guard let self else { return }
+    private func openCreatorUpgrade(_ gift: CreatorProfileGift, consuming material: CreatorProfileGift? = nil) {
+        self.creatorCraftLookup.set(gift.upgradeScreen(context: self.context, consuming: material).start(next: { [weak self] screen in
+            guard let self, let parent = self.parentController else { return }
             if let screen {
-                self.parentController?.push(screen)
-            } else if let fallback = gift.makeScreen(context: self.context) {
-                self.parentController?.push(fallback)
+                parent.push(screen)
+            } else {
+                let strings = self.context.sharedContext.currentPresentationData.with { $0.strings }
+                let unavailable = strings.baseLanguageCode.hasPrefix("ru") ? "Не удалось загрузить варианты улучшения. Попробуйте ещё раз." : "Could not load upgrade options. Please try again."
+                let message = material == nil ? unavailable : strings.Gift_Craft_Error_NotAvailable
+                parent.present(textAlertController(context: self.context, title: nil, text: message, actions: [
+                    TextAlertAction(type: .defaultAction, title: strings.Common_OK, action: {})
+                ]), in: .window(.root))
             }
         }))
     }
 
-    private func selectCreatorCraftMaterial(for gift: CreatorProfileGift, from materials: [CreatorProfileGift], in sheet: ActionSheetController, presentationData: PresentationData, useLink: Bool = false) {
+    private func creatorContextMenu(_ gift: CreatorProfileGift, view: UIView, gesture: ContextGesture, presentationData: PresentationData) {
         let strings = presentationData.strings
-        let choices: [ActionSheetItem] = materials.map { material in
-            let date = Date(timeIntervalSince1970: TimeInterval(material.product.date))
-            let timestamp = DateFormatter.localizedString(from: date, dateStyle: .short, timeStyle: .short)
-            let name = material.product.text?.components(separatedBy: .newlines).first ?? strings.Notification_Gift
-            return ActionSheetButtonItem(title: "\(name.prefix(48)) · \(timestamp)", color: .accent, action: { [weak self, weak sheet] in
-                guard let sheet else { return }
-                sheet.dismissed = { [weak self] _ in
-                    Queue.mainQueue().justDispatch {
-                        guard let self else { return }
-                        if useLink {
-                            self.requestCreatorCraftTarget(for: gift, consuming: material, presentationData: presentationData)
-                        } else {
-                            self.creatorCraftLookup.set(gift.upgradeScreen(context: self.context, consuming: material).start(next: { [weak self] screen in
-                                guard let self else { return }
-                                if let screen {
-                                    self.parentController?.push(screen)
-                                } else {
-                                    let alert = textAlertController(context: self.context, title: nil, text: strings.Gift_Craft_Error_NotAvailable, actions: [
-                                        TextAlertAction(type: .defaultAction, title: strings.Common_OK, action: {})
-                                    ])
-                                    self.parentController?.present(alert, in: .window(.root))
-                                }
-                            }))
-                        }
+        let materials = self.creatorGifts.filter { gift.canCraft(with: $0) }
+        var items: [ContextMenuItem] = []
+        items.append(.action(ContextMenuActionItem(text: strings.Gift_Upgrade_Upgrade, icon: { theme in
+            generateTintedImage(image: UIImage(bundleImageName: "Item List/PremiumIcon"), color: theme.contextMenu.primaryColor)
+        }, action: { [weak self] controller, _ in
+            controller?.dismiss(completion: { self?.openCreatorUpgrade(gift) })
+        })))
+        if let kind = gift.craftKind {
+            let fromLink = strings.baseLanguageCode.hasPrefix("ru") ? "Крафт по ссылке" : "Craft from link"
+            for useLink in (kind == .bear ? [false, true] : [false]) {
+                let title = useLink ? fromLink : strings.Gift_View_Context_Craft
+                items.append(.action(ContextMenuActionItem(text: title, icon: { theme in
+                    generateTintedImage(image: UIImage(bundleImageName: useLink ? "Chat/Context Menu/Link" : "Premium/Craft/Craft"), color: theme.contextMenu.primaryColor)
+                }, action: { [weak self] controller, _ in
+                    guard !materials.isEmpty else {
+                        controller?.dismiss(completion: {
+                            guard let self else { return }
+                            let message = strings.baseLanguageCode.hasPrefix("ru") ? "Для крафта нужен второй обычный подарок того же вида." : "Crafting requires another regular gift of the same kind."
+                            self.parentController?.present(textAlertController(context: self.context, title: nil, text: message, actions: [
+                                TextAlertAction(type: .defaultAction, title: strings.Common_OK, action: {})
+                            ]), in: .window(.root))
+                        })
+                        return
                     }
-                }
-                sheet.dismissAnimated()
-            })
+                    var choices: [ContextMenuItem] = [.action(ContextMenuActionItem(text: strings.Common_Back, icon: { theme in
+                        generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Back"), color: theme.contextMenu.primaryColor)
+                    }, iconPosition: .left, action: { menu, _ in menu?.popItems() })), .separator]
+                    for material in materials {
+                        let date = Date(timeIntervalSince1970: TimeInterval(material.product.date))
+                        let timestamp = DateFormatter.localizedString(from: date, dateStyle: .short, timeStyle: .short)
+                        let name = material.product.text?.components(separatedBy: .newlines).first ?? strings.Notification_Gift
+                        choices.append(.action(ContextMenuActionItem(text: "\(name.prefix(48)) · \(timestamp)", icon: { _ in nil }, action: { [weak self] menu, _ in
+                            menu?.dismiss(completion: {
+                                if useLink {
+                                    self?.requestCreatorCraftTarget(for: gift, consuming: material, presentationData: presentationData)
+                                } else {
+                                    self?.openCreatorUpgrade(gift, consuming: material)
+                                }
+                            })
+                        })))
+                    }
+                    controller?.pushItems(items: .single(ContextController.Items(content: .list(choices))))
+                })))
+            }
         }
-        sheet.setItemGroups([
-            ActionSheetItemGroup(items: [ActionSheetTextItem(title: strings.Gift_Craft_Select_Title)] + choices),
-            ActionSheetItemGroup(items: [
-                ActionSheetButtonItem(title: strings.Common_Cancel, color: .accent, action: { [weak sheet] in
-                    sheet?.dismissAnimated()
-                })
-            ])
-        ])
+        let preview = GiftContextPreviewController(context: self.context, gift: gift.product)
+        let menu = makeContextController(context: self.context, presentationData: presentationData,
+            source: .controller(ProfileGiftContextSource(controller: preview, sourceView: view)),
+            items: .single(ContextController.Items(content: .list(items))), gesture: gesture)
+        self.parentController?.presentInGlobalOverlay(menu)
     }
 
     private func requestCreatorCraftTarget(for gift: CreatorProfileGift, consuming material: CreatorProfileGift, presentationData: PresentationData) {
@@ -771,7 +752,7 @@ final class GiftsListView: UIView {
                                     return
                                 }
                                 if let creatorGift {
-                                    self.openCreatorGift(creatorGift, presentationData: presentationData)
+                                    self.openCreatorUpgrade(creatorGift)
                                 } else if self.canSelect {
                                     if self.selectedItemIds.contains(itemReferenceId) {
                                         self.selectedItemIds.remove(itemReferenceId)
@@ -915,11 +896,15 @@ final class GiftsListView: UIView {
                                     self.parentController?.push(controller)
                                 }
                             },
-                            contextAction: self.isReordering || self.canSelect || creatorGift != nil ? nil : { [weak self] view, gesture in
+                            contextAction: self.isReordering || self.canSelect || (creatorGift != nil && !product.canUpgrade) ? nil : { [weak self] view, gesture in
                                 guard let self else {
                                     return
                                 }
-                                self.contextAction?(product, view, gesture)
+                                if let creatorGift {
+                                    self.creatorContextMenu(creatorGift, view: view, gesture: gesture, presentationData: presentationData)
+                                } else {
+                                    self.contextAction?(product, view, gesture)
+                                }
                             }
                         )
                     ),

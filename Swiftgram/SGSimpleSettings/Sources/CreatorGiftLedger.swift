@@ -108,6 +108,10 @@ public struct CreatorGiftLedger: Codable, Equatable {
         return self.upgradedGiftData?[id]
     }
 
+    public static func availableStars(accountId: Int64) -> Int64 {
+        return Self.load(accountId: accountId).balance
+    }
+
     public static func upgradeGift(_ id: String, result: Data, price: Int64, bearVariant: Int?, accountId: Int64) -> Bool {
         var committed = false
         Self.update(accountId: accountId) { ledger in

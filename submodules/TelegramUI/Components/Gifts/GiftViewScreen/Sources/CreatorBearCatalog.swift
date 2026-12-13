@@ -175,7 +175,7 @@ public struct CreatorProfileGift {
 
     public var craftKind: CreatorLocalUpgrade.Kind? {
         guard self.product.canUpgrade, case let .generic(base) = self.product.gift,
-              let kind = CreatorLocalUpgrade.kind(for: base.id), kind == .bear || kind == .heart else { return nil }
+              let kind = CreatorLocalUpgrade.kind(for: base.id) else { return nil }
         return kind
     }
 
@@ -281,20 +281,13 @@ public struct CreatorProfileGift {
         let variant = kind == .bear ? CreatorBearCatalog.randomVariant() : nil
         return CreatorLocalUpgrade.resolve(context: context, base: base, kind: kind, id: Self.messageId(self.record), bearVariant: variant, crafted: material != nil)
         |> deliverOnMainQueue
-        |> map { result in
-            guard let result, let data = try? JSONEncoder().encode(result) else { return nil }
-            let preview: [StarGift.UniqueGift.Attribute]
-            switch kind {
-            case .bear:
-                preview = CreatorBearCatalog(context: context)?.previewAttributes ?? result.attributes
-            case .heart:
-                preview = CreatorHeartCatalog.preview(context: context, crafted: material != nil)
-            case .ring, .diamond:
-                preview = result.attributes
-            }
+        |> map { resolved in
+            guard let resolved, let data = try? JSONEncoder().encode(resolved.gift) else { return nil }
+            let result = resolved.gift
+            let preview = resolved.preview
             return GiftViewScreen(
                 context: context, subject: .upgradePreview(base, preview, self.record.senderName),
-                creatorUpgrade: .init(gift: result, previewAttributes: preview, isCraft: material != nil, price: kind.price,
+                creatorUpgrade: .init(gift: result, previewAttributes: preview, isCraft: material != nil, price: material == nil ? kind.price : 0,
                                       transitionFile: kind == .diamond ? CreatorLocalUpgrade.shatterFile(context: context) : nil, commit: {
                     if let material {
                         return self.commitCraft(consuming: material, result: data, accountId: accountId)

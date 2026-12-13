@@ -1450,7 +1450,7 @@ public final class PeerInfoGiftsPaneNode: ASDisplayNode, PeerInfoPaneNode, UIScr
         let contextController = makeContextController(
             context: self.context,
             presentationData: currentParams.presentationData,
-            source: .controller(ContextControllerContentSourceImpl(controller: previewController, sourceView: view)),
+            source: .controller(ProfileGiftContextSource(controller: previewController, sourceView: view)),
             items: .single(ContextController.Items(content: .list(items))), gesture: gesture
         )
         self.parentController?.presentInGlobalOverlay(contextController)
@@ -1517,7 +1517,7 @@ private func cancelContextGestures(view: UIView) {
     }
 }
 
-private final class ContextControllerContentSourceImpl: ContextControllerContentSource {
+final class ProfileGiftContextSource: ContextControllerContentSource {
     let controller: ViewController
     weak var sourceView: UIView?
     

@@ -27,12 +27,43 @@ public enum CreatorCollectibleGift {
         |> take(1)
     }
 
-    static func ringPreview(_ gift: StarGift.UniqueGift) -> StarGift.UniqueGift {
-        let backdrop = gift.attributes.first {
-            if case .backdrop = $0 { return true }
-            return false
+    static func ringUpgrade(context: AccountContext, reference: StarGift.UniqueGift, id: EngineMessage.Id, crafted: Bool) -> Signal<CreatorLocalUpgrade.Result?, NoError> {
+        let payments = context.engine.payments
+        let sample = payments.starGiftUpgradePreview(giftId: reference.giftId)
+        |> map { $0?.attributes }
+        return payments.getStarGiftUpgradeAttributes(giftId: reference.giftId)
+        |> then(sample)
+        |> map { attributes -> CreatorLocalUpgrade.Result? in
+            guard let attributes else { return nil }
+            var models: [StarGift.UniqueGift.Attribute] = []
+            var patterns: [StarGift.UniqueGift.Attribute] = []
+            var backdrops: [StarGift.UniqueGift.Attribute] = []
+            for attribute in attributes {
+                switch attribute {
+                case .model: models.append(attribute)
+                case .pattern: patterns.append(attribute)
+                case .backdrop: backdrops.append(attribute)
+                case .originalInfo: continue
+                }
+            }
+            guard models.count > 1, patterns.count > 1, backdrops.count > 1,
+                  case let .model(name, file, rarity, _)? = models.randomElement(),
+                  let pattern = patterns.randomElement(), let backdrop = backdrops.randomElement() else { return nil }
+            let serial = Int32(clamping: id.id.magnitude)
+            let gift = StarGift.UniqueGift(
+                id: -Int64(serial) - 1, giftId: reference.giftId, title: reference.title, number: serial,
+                slug: "creator-preview-ring-\(serial)", owner: nil,
+                attributes: [.model(name: name, file: file, rarity: rarity, crafted: crafted), pattern, backdrop],
+                availability: reference.availability, giftAddress: nil, resellAmounts: nil, resellForTonOnly: false,
+                releasedBy: reference.releasedBy, valueAmount: nil, valueCurrency: nil, valueUsdAmount: nil,
+                flags: [], themePeerId: nil, peerColor: nil, hostPeerId: nil, minOfferStars: nil, craftChancePermille: nil
+            )
+            return CreatorLocalUpgrade.Result(gift: gift, preview: models.shuffled() + patterns.shuffled() + backdrops.shuffled())
         }
-        return Self.displayGift(gift, backdrop: backdrop, crafted: false)
+        |> filter { $0 != nil }
+        |> then(.single(nil))
+        |> timeout(10.0, queue: .mainQueue(), alternate: .single(nil))
+        |> take(1)
     }
 
     public static func lookup(context: AccountContext, command: CreatorGiftCommand, crafted: Bool = false) -> Signal<StarGift.UniqueGift?, NoError> {

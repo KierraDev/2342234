@@ -25,42 +25,50 @@ public enum CreatorLocalUpgrade {
         return nil
     }
 
-    static func resolve(context: AccountContext, base: StarGift.Gift, kind: Kind, id: EngineMessage.Id, bearVariant: Int?, crafted: Bool = false) -> Signal<StarGift.UniqueGift?, NoError> {
+    struct Result {
+        let gift: StarGift.UniqueGift
+        let preview: [StarGift.UniqueGift.Attribute]
+    }
+
+    static func resolve(context: AccountContext, base: StarGift.Gift, kind: Kind, id: EngineMessage.Id, bearVariant: Int?, crafted: Bool = false) -> Signal<Result?, NoError> {
         if kind == .heart {
             let serial = Int32(clamping: id.id.magnitude)
-            return .single(CreatorHeartCatalog.gift(context: context, giftId: base.id, number: serial, crafted: crafted))
+            guard let gift = CreatorHeartCatalog.gift(context: context, giftId: base.id, number: serial, crafted: crafted) else { return .single(nil) }
+            return .single(Result(gift: gift, preview: CreatorHeartCatalog.preview(context: context, crafted: crafted)))
         }
         if let variant = bearVariant, let catalog = CreatorBearCatalog(context: context), catalog.hasBundledAppearance(for: variant) {
-            return .single(catalog.gift(base, id: id, variant: variant, crafted: crafted))
+            return .single(Result(gift: catalog.gift(base, id: id, variant: variant, crafted: crafted), preview: catalog.previewAttributes))
         }
         return CreatorCollectibleGift.referenceGift(context: context, slug: kind.reference)
-        |> mapToSignal { reference -> Signal<StarGift.UniqueGift?, NoError> in
+        |> mapToSignal { reference -> Signal<Result?, NoError> in
             guard let reference else { return .single(nil) }
             if kind == .ring {
-                return .single(CreatorCollectibleGift.ringPreview(reference))
+                return CreatorCollectibleGift.ringUpgrade(context: context, reference: reference, id: id, crafted: crafted)
             }
             return CreatorCollectibleGift.officialAttributes(context: context, reference: reference)
             |> deliverOnMainQueue
-            |> map { attributes -> StarGift.UniqueGift? in
+            |> map { attributes -> Result? in
                 let patterns = attributes.filter { if case .pattern = $0 { return true }; return false }
                 let backdrops = attributes.filter { if case .backdrop = $0 { return true }; return false }
                 guard !patterns.isEmpty, !backdrops.isEmpty else { return nil }
                 let serial = Int(id.id.magnitude)
                 let official = [patterns[serial % patterns.count], backdrops[(serial / patterns.count + serial) % backdrops.count]]
                 if let variant = bearVariant {
-                    return CreatorBearCatalog(context: context)?.gift(base, id: id, variant: variant, crafted: crafted, officialAttributes: official)
+                    guard let catalog = CreatorBearCatalog(context: context) else { return nil }
+                    return Result(gift: catalog.gift(base, id: id, variant: variant, crafted: crafted, officialAttributes: official), preview: catalog.previewAttributes)
                 }
                 let index = serial % Self.diamondNames.count
                 let name = Self.diamondNames[index]
                 guard let file = Self.diamondFile(context: context, index: index) else { return nil }
-                return StarGift.UniqueGift(
+                let gift = StarGift.UniqueGift(
                     id: -Int64(serial) - 1, giftId: base.id, title: base.title ?? "Diamond", number: Int32(clamping: serial),
                     slug: "creator-preview-diamond-\(serial)", owner: nil,
-                    attributes: [.model(name: name, file: file, rarity: .permille(250), crafted: false)] + official,
+                    attributes: [.model(name: name, file: file, rarity: .permille(250), crafted: crafted)] + official,
                     availability: reference.availability, giftAddress: nil, resellAmounts: nil, resellForTonOnly: false,
                     releasedBy: nil, valueAmount: nil, valueCurrency: nil, valueUsdAmount: nil, flags: [],
                     themePeerId: nil, peerColor: nil, hostPeerId: nil, minOfferStars: nil, craftChancePermille: nil
                 )
+                return Result(gift: gift, preview: gift.attributes)
             }
         }
     }
@@ -74,6 +82,10 @@ public enum CreatorLocalUpgrade {
             return CreatorHeartCatalog.restore(context: context, gift: gift)
         }
         return gift
+    }
+
+    static func availableStars(context: AccountContext) -> Int64 {
+        return CreatorGiftLedger.availableStars(accountId: context.account.peerId.id._internalGetInt64Value())
     }
 
     static func shatterFile(context: AccountContext) -> TelegramMediaFile? {
