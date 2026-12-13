@@ -4657,7 +4657,12 @@ private final class GiftViewSheetContent: CombinedComponent {
                 
                 if !soldOut {
                     if let uniqueGift {
-                        switch uniqueGift.owner {
+                        // Local previews have no server owner. Keep the display fallback out of payment and transfer checks.
+                        var displayOwner = uniqueGift.owner
+                        if displayOwner == nil && uniqueGift.slug.hasPrefix("creator-preview-") {
+                            displayOwner = .peerId(component.context.account.peerId)
+                        }
+                        switch displayOwner {
                         case let .peerId(peerId):
                             if let peer = state.peerMap[peerId] {
                                 let ownerComponent: AnyComponent<Empty>

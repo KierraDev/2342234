@@ -33,7 +33,8 @@ enum CreatorHeartCatalog {
 
         func model(context: AccountContext, crafted: Bool = false) -> StarGift.UniqueGift.Attribute? {
             guard let file = CreatorBearCatalog.file(context: context, named: "creator_heart_\(self.asset)_model", id: self.mediaId) else { return nil }
-            return .model(name: self.title, file: file, rarity: self.asset == "broken" ? .permille(1) : .uncommon, crafted: crafted)
+            let rarity = CreatorHeartCatalog.rarity(count: 1, crafted: crafted)
+            return .model(name: self.title, file: file, rarity: rarity, crafted: crafted)
         }
 
         func appearance(context: AccountContext, crafted: Bool = false) -> [StarGift.UniqueGift.Attribute]? {
@@ -43,12 +44,14 @@ enum CreatorHeartCatalog {
             let symbolId: Int64 = broken ? -8_491_001 : -8_493_000 - Int64(self.finish.id)
             guard let model = self.model(context: context, crafted: crafted),
                   let symbol = CreatorBearCatalog.file(context: context, named: symbolFile, id: symbolId) else { return nil }
+            let finishCount = CreatorHeartCatalog.editions.filter { $0.finish.id == self.finish.id }.count
+            let rarity = CreatorHeartCatalog.rarity(count: finishCount, crafted: crafted)
             return [
                 model,
-                .pattern(name: self.finish.pattern, file: symbol, rarity: broken ? .permille(5) : .uncommon),
+                .pattern(name: self.finish.pattern, file: symbol, rarity: rarity),
                 .backdrop(name: self.finish.backdrop, id: self.finish.id, innerColor: self.finish.inner,
                           outerColor: self.finish.outer, patternColor: self.finish.ink, textColor: self.finish.text,
-                          rarity: broken ? .permille(20) : .uncommon)
+                          rarity: rarity)
             ]
         }
     }
@@ -71,8 +74,13 @@ enum CreatorHeartCatalog {
         Edition(asset: "iris", title: "Iris", mediaId: -8_492_013, finish: camo)
     ]
 
-    static func preview(context: AccountContext) -> [StarGift.UniqueGift.Attribute] {
-        return Self.editions.flatMap { $0.appearance(context: context) ?? [] }
+    private static func rarity(count: Int, crafted: Bool) -> StarGift.UniqueGift.Attribute.Rarity {
+        if crafted { return .uncommon }
+        return .permille(Int32((Double(count) * 1000.0 / Double(Self.editions.count)).rounded()))
+    }
+
+    static func preview(context: AccountContext, crafted: Bool = false) -> [StarGift.UniqueGift.Attribute] {
+        return Self.editions.flatMap { $0.appearance(context: context, crafted: crafted) ?? [] }
     }
 
     static func gift(context: AccountContext, giftId: Int64, number: Int32, crafted: Bool) -> StarGift.UniqueGift? {
@@ -88,10 +96,10 @@ enum CreatorHeartCatalog {
     }
 
     static func restore(context: AccountContext, gift: StarGift.UniqueGift) -> StarGift.UniqueGift {
-        for (index, attribute) in gift.attributes.enumerated() {
-            guard case let .model(name, file, rarity, crafted) = attribute else { continue }
+        for attribute in gift.attributes {
+            guard case let .model(_, file, _, crafted) = attribute else { continue }
             // Older profiles stored the red-only Broken animation under this media ID.
-            if file.fileId.id == -8_491_000, let appearance = Self.broken.appearance(context: context) {
+            if file.fileId.id == -8_491_000, let appearance = Self.broken.appearance(context: context, crafted: crafted) {
                 return StarGift.UniqueGift(
                     id: gift.id, giftId: gift.giftId, title: gift.title, number: gift.number, slug: gift.slug, owner: gift.owner,
                     attributes: appearance, availability: Self.availability, giftAddress: gift.giftAddress,
@@ -101,14 +109,15 @@ enum CreatorHeartCatalog {
                     minOfferStars: gift.minOfferStars, craftChancePermille: gift.craftChancePermille
                 )
             }
-            if (file.fileId.id == -8_492_000 || file.fileId.id == -8_494_000 || file.fileId.id == -8_494_001 || file.fileId.id == -8_494_002), let appearance = Self.broken.appearance(context: context),
-               case let .model(_, bundled, _, _)? = appearance.first {
-                var attributes = gift.attributes
-                attributes[index] = .model(name: name, file: bundled, rarity: rarity, crafted: crafted)
-                return gift.withAttributes(attributes)
-            }
-            if let edition = Self.editions.first(where: { $0.mediaId == file.fileId.id }) {
-                _ = edition.appearance(context: context)
+            let legacyBrokenIds: [Int64] = [-8_492_000, -8_494_000, -8_494_001, -8_494_002]
+            let edition = legacyBrokenIds.contains(file.fileId.id) ? Self.broken : Self.editions.first(where: { $0.mediaId == file.fileId.id })
+            if let edition,
+               let appearance = edition.appearance(context: context, crafted: crafted) {
+                let info = gift.attributes.filter {
+                    if case .originalInfo = $0 { return true }
+                    return false
+                }
+                return gift.withAttributes(appearance + info)
             }
         }
         return gift

@@ -288,7 +288,7 @@ public struct CreatorProfileGift {
             case .bear:
                 preview = CreatorBearCatalog(context: context)?.previewAttributes ?? result.attributes
             case .heart:
-                preview = CreatorHeartCatalog.preview(context: context)
+                preview = CreatorHeartCatalog.preview(context: context, crafted: material != nil)
             case .ring, .diamond:
                 preview = result.attributes
             }
