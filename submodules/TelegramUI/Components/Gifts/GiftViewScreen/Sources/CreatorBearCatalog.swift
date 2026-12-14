@@ -145,6 +145,17 @@ public struct CreatorBearCatalog {
         )
     }
 
+    public static func archivedGift(context: AccountContext, id: Int64) -> StarGift.Gift? {
+        guard let entry = CreatorChatCommand.archivedGifts[id],
+              let file = Self.file(context: context, named: "creator_archived_gift_\(id)", id: -id) else { return nil }
+        return StarGift.Gift(
+            id: id, title: entry.title, file: file, price: 50, convertStars: 0,
+            availability: nil, soldOut: nil, flags: [], upgradeStars: nil, releasedBy: nil,
+            perUserLimit: nil, lockedUntilDate: nil, auctionSlug: nil, auctionGiftsPerRound: nil,
+            auctionStartDate: nil, upgradeVariantsCount: nil, background: nil
+        )
+    }
+
     static func file(context: AccountContext, named name: String, id: Int64) -> TelegramMediaFile? {
         guard let url = Bundle.main.url(forResource: name, withExtension: "tgs"),
               let data = try? Data(contentsOf: url) else {

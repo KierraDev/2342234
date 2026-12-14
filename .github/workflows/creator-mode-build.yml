@@ -79,9 +79,10 @@ jobs:
           bears = sorted(Path('Telegram/CreatorBearAssets').glob('*.tgs'))
           diamonds = sorted(Path('Telegram/CreatorDiamondAssets').glob('*.tgs'))
           hearts = sorted(Path('Telegram/CreatorHeartAssets').glob('*.tgs'))
-          assert len(bears) == 22 and len(diamonds) == 5 and len(hearts) == 25
+          archived = sorted(Path('Telegram/CreatorArchivedGiftAssets').glob('*.tgs'))
+          assert len(bears) == 22 and len(diamonds) == 5 and len(hearts) == 25 and len(archived) == 10
           with zipfile.ZipFile(f'build/artifacts/{os.environ["IPA_ARTIFACT"]}.ipa') as ipa:
-              for asset in bears + diamonds + hearts:
+              for asset in bears + diamonds + hearts + archived:
                   data = ipa.read(f'Payload/Swiftgram.app/{asset.name}')
                   assert data == asset.read_bytes(), asset.name
                   animation = json.loads(gzip.decompress(data))

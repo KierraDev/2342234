@@ -161,7 +161,7 @@ final class CreatorChatGiftResolver {
                     return [gift.title, gift.auctionSlug].compactMap { $0 }.contains {
                         CreatorChatCommand.regularGiftName($0) == name
                     }
-                }) {
+                }) ?? giftId.flatMap({ CreatorBearCatalog.archivedGift(context: self.context, id: $0) }) {
                     let isBear = bear.id == 5170233102089322756
                     let key = creatorGiftKey(id)
                     save(.generic(bear), id: id, caption: caption, isBear: isBear)

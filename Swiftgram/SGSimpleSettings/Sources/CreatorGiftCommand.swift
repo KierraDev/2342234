@@ -82,6 +82,19 @@ public enum CreatorChatCommand: Equatable {
 
     public static let maximumStars: Int64 = 1_000_000_000
 
+    public static let archivedGifts: [Int64: (alias: String, title: String)] = [
+        5992502615223568003: ("halloweenbear", "Halloween Teddy Bear"),
+        5974210632977745012: ("footballbear", "Football Teddy Bear"),
+        6026193266406327981: ("hammerbear", "Hammer Teddy Bear"),
+        5969796561943660080: ("easterbear", "Easter Teddy Bear"),
+        5935895822435615975: ("aprilfoolsbear", "April Fools' Teddy Bear"),
+        5893356958802511476: ("potbear", "Pot of Gold Teddy Bear"),
+        5866352046986232958: ("march8bear", "March 8 Teddy Bear"),
+        5800655655995968830: ("valentinebear", "Valentine Teddy Bear"),
+        5801108895304779062: ("valentineheart", "Valentine Heart"),
+        5922558454332916696: ("tree", "Christmas Tree")
+    ]
+
     public static let regularGiftAliases: [String: Int64] = [
         "heart": 5170145012310081615, "loveheart": 5170145012310081615,
         "bear": 5170233102089322756, "teddybear": 5170233102089322756,
@@ -94,7 +107,7 @@ public enum CreatorChatCommand: Equatable {
         "trophy": 5168043875654172773,
         "ring": 5170690322832818290, "diamondring": 5170690322832818290,
         "diamond": 5170521118301225164, "gem": 5170521118301225164
-    ]
+    ].merging(Dictionary(uniqueKeysWithValues: CreatorChatCommand.archivedGifts.map { ($0.value.alias, $0.key) })) { current, _ in current }
 
     public static func regularGiftName(_ value: String) -> String {
         return String(value.lowercased().filter { $0.isLetter || $0.isNumber })
@@ -103,7 +116,7 @@ public enum CreatorChatCommand: Equatable {
     public var isRecognizedPreview: Bool {
         switch self {
         case let .regular(query, _):
-            return Self.regularGiftAliases[Self.regularGiftName(query)] != nil
+            return Self.regularGiftAliases[Self.regularGiftName(query)] != nil || Int64(query).flatMap { Self.archivedGifts[$0] } != nil
         case .collectible, .stars, .bear:
             return true
         }
@@ -167,6 +180,10 @@ extension CreatorGiftCommand {
         assert(CreatorChatCommand.parse("gift heart 100") == .regular(query: "heart", caption: "100"))
         assert(CreatorChatCommand.parse("gift regular 5170521118301225164 123") == .regular(query: "5170521118301225164", caption: "123"))
         assert(CreatorChatCommand.parse("gift regular") == nil)
+        for (id, gift) in CreatorChatCommand.archivedGifts {
+            assert(CreatorChatCommand.parse("gift \(gift.alias) caption") == .regular(query: gift.alias, caption: "caption"))
+            assert(CreatorChatCommand.parse("gift regular \(id)")?.isRecognizedPreview == true)
+        }
         assert(parseCraftTarget("https://t.me/nft/LowRider-777")?.telegramSlug == "lowrider-777")
         assert(parseCraftTarget(" gift plush-pepe 1337 ")?.telegramSlug == "plushpepe-1337")
         assert(parseCraftTarget("t.me/nft/PlushPepe-1337")?.giftNumber == 1337)

@@ -142,6 +142,9 @@ final class CreatorAudioPlayback {
         let name = CreatorChatCommand.regularGiftName(regular)
         guard !name.isEmpty else { return nil }
         let id = Int64(regular) ?? CreatorChatCommand.regularGiftAliases[name]
+        if let id, CreatorChatCommand.archivedGifts[id] != nil {
+            return ("gift regular \(id)", nil)
+        }
         for item in catalog {
             guard case let .generic(gift) = item else { continue }
             let names = [gift.title, gift.auctionSlug].compactMap { $0 }.map(CreatorChatCommand.regularGiftName)
