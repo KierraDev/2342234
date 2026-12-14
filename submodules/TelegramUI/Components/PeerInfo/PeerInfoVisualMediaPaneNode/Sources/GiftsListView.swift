@@ -901,7 +901,7 @@ final class GiftsListView: UIView {
                                     return
                                 }
                                 if let creatorGift {
-                                    self.creatorContextMenu(creatorGift, view: view, gesture: gesture, presentationData: presentationData)
+                                    self.creatorContextMenu(creatorGift, view: view, gesture: gesture, presentationData: params.presentationData)
                                 } else {
                                     self.contextAction?(product, view, gesture)
                                 }
