@@ -5,6 +5,41 @@ import SwiftSignalKit
 import TelegramCore
 
 public enum CreatorCollectibleGift {
+    public struct ChatGift {
+        fileprivate let gift: StarGift.UniqueGift
+        fileprivate let backdrops: [StarGift.UniqueGift.Attribute]
+
+        public func makeGift() -> StarGift.UniqueGift {
+            return CreatorCollectibleGift.displayGift(self.gift, backdrop: self.backdrops.randomElement(), crafted: false)
+        }
+    }
+
+    public static func chatGift(context: AccountContext, command: CreatorGiftCommand) -> Signal<ChatGift?, NoError> {
+        return Self.referenceGift(context: context, slug: command.telegramSlug)
+        |> mapToSignal { gift -> Signal<ChatGift?, NoError> in
+            guard let gift, gift.number == Int32(exactly: command.giftNumber),
+                  gift.slug.lowercased() == command.telegramSlug else { return .single(nil) }
+            let fallback = gift.attributes.filter {
+                if case .backdrop = $0 { return true }
+                return false
+            }
+            return context.engine.payments.getStarGiftUpgradeAttributes(giftId: gift.giftId)
+            |> map { attributes in
+                return (attributes ?? []).filter {
+                    if case .backdrop = $0 { return true }
+                    return false
+                }
+            }
+            |> filter { !$0.isEmpty }
+            |> then(.single(fallback))
+            |> timeout(5.0, queue: .mainQueue(), alternate: .single(fallback))
+            |> take(1)
+            |> map { backdrops -> ChatGift? in
+                return ChatGift(gift: gift, backdrops: backdrops)
+            }
+        }
+    }
+
     static func referenceGift(context: AccountContext, slug: String) -> Signal<StarGift.UniqueGift?, NoError> {
         return context.engine.payments.getUniqueStarGift(slug: slug)
         |> map(Optional.init)

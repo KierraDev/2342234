@@ -86,6 +86,10 @@ public struct CreatorGiftLedger: Codable, Equatable {
         return self.upgradedBearVariants?[id]
     }
 
+    public func profileGift(for key: String) -> ProfileGift? {
+        return self.savedProfileGifts?[key]
+    }
+
     public var profileGifts: [ProfileGift] {
         return (self.savedProfileGifts ?? [:]).values.filter {
             !self.isCraftingMaterial($0.key)

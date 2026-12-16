@@ -132,7 +132,8 @@ final class CreatorAudioPlayback {
 
     private static func command(_ value: String, catalog: [StarGift]) -> (prefix: String, slug: String?)? {
         let text = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        let withPrefix = text.lowercased().hasPrefix("gift ") ? text : "gift " + text
+        let hasPrefix = text.lowercased().hasPrefix("gift ") || text.lowercased().hasPrefix("/gift ")
+        let withPrefix = hasPrefix ? text : "gift " + text
         if let command = CreatorGiftCommand.parseCraftTarget(text), command.caption == nil,
            CreatorChatCommand.regularGiftAliases[CreatorChatCommand.regularGiftName(text)] == nil {
             return ("gift " + command.telegramSlug, command.telegramSlug)

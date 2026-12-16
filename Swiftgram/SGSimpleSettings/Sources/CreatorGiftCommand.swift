@@ -17,7 +17,7 @@ public struct CreatorGiftCommand: Equatable {
 
     public static func parse(_ text: String) -> CreatorGiftCommand? {
         let parts = text.trimmingCharacters(in: .whitespacesAndNewlines).split(maxSplits: 2, whereSeparator: { $0.isWhitespace })
-        guard parts.count >= 2, parts[0].lowercased() == "gift" else {
+        guard parts.count >= 2, ["gift", "/gift"].contains(parts[0].lowercased()) else {
             return nil
         }
 
@@ -132,7 +132,7 @@ public enum CreatorChatCommand: Equatable {
 
     public static func parse(_ text: String) -> CreatorChatCommand? {
         let parts = text.trimmingCharacters(in: .whitespacesAndNewlines).split(maxSplits: 2, whereSeparator: { $0.isWhitespace })
-        guard parts.count >= 2, parts[0].lowercased() == "gift" else {
+        guard parts.count >= 2, ["gift", "/gift"].contains(parts[0].lowercased()) else {
             return nil
         }
         switch parts[1].lowercased() {
@@ -162,6 +162,8 @@ public enum CreatorChatCommand: Equatable {
 extension CreatorGiftCommand {
     public static func runTests() {
         assert(parse("gift plushpepe 1337")?.telegramSlug == "plushpepe-1337")
+        assert(CreatorChatCommand.parse("/gift PlushPepe-1337 hello") == .collectible(CreatorGiftCommand(collectionSlug: "plushpepe", giftNumber: 1337, caption: "hello")))
+        assert(CreatorChatCommand.parse("/gift easterbear hello") == .regular(query: "easterbear", caption: "hello"))
         assert(parse("gift low-rider-777")?.telegramSlug == "lowrider-777")
         assert(parse("  GIFT   Plush-Pepe  999  \u{43F}\u{440}\u{438}\u{432}\u{435}\u{442}  🌟   ")?.caption == "\u{43F}\u{440}\u{438}\u{432}\u{435}\u{442}  🌟")
         assert(parse("gift low-rider-777  hello\nworld")?.caption == "hello\nworld")
