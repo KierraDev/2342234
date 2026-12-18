@@ -195,9 +195,11 @@ public struct CreatorProfileGift {
         return self.key != material.key && material.craftKind == kind
     }
 
-    private func commitCraft(consuming material: CreatorProfileGift, result: Data, accountId: Int64) -> Bool {
-        guard self.canCraft(with: material), case let .generic(base) = self.product.gift else { return false }
-        return CreatorGiftLedger.craftGift(self.key, consuming: material.key, result: result, accountId: accountId) { record in
+    public func commitCraft(context: AccountContext, consuming materials: [CreatorProfileGift], result: StarGift.UniqueGift) -> Bool {
+        guard materials.allSatisfy({ self.canCraft(with: $0) }), case let .generic(base) = self.product.gift,
+              let data = try? JSONEncoder().encode(result) else { return false }
+        let accountId = context.account.peerId.id._internalGetInt64Value()
+        return CreatorGiftLedger.craftGift(self.key, consuming: materials.map(\.key), result: data, accountId: accountId) { record in
             guard let gift = try? JSONDecoder().decode(StarGift.self, from: record.giftData),
                   case let .generic(saved) = gift else { return false }
             return saved.id == base.id
@@ -257,40 +259,34 @@ public struct CreatorProfileGift {
         |> distinctUntilChanged
     }
 
-    public func makeScreen(context: AccountContext, craft: (material: CreatorProfileGift, gift: StarGift.UniqueGift)? = nil) -> GiftViewScreen? {
+    public func makeScreen(context: AccountContext) -> GiftViewScreen? {
         switch self.product.gift {
         case let .unique(gift):
             let reference = gift.slug.hasPrefix("creator-preview-bear-") ? CreatorBearCatalog.referenceSlug : nil
             return GiftViewScreen(context: context, subject: .uniqueGift(gift, nil), creatorReferenceSlug: reference)
-        case let .generic(bear):
-            guard self.product.canUpgrade, craft != nil else {
-                return GiftViewScreen(context: context, subject: .profileGift(context.account.peerId, self.product))
-            }
-            let accountId = context.account.peerId.id._internalGetInt64Value()
-            if let craft {
-                guard self.canCraft(with: craft.material), let result = try? JSONEncoder().encode(craft.gift) else { return nil }
-                let attributes = craft.gift.attributes
-                return GiftViewScreen(
-                    context: context,
-                    subject: .upgradePreview(bear, attributes, self.record.senderName),
-                    creatorUpgrade: .init(gift: craft.gift, previewAttributes: attributes, isCraft: true, commit: {
-                        self.commitCraft(consuming: craft.material, result: result, accountId: accountId)
-                    })
-                )
-            }
-            return nil
+        case .generic:
+            return GiftViewScreen(context: context, subject: .profileGift(context.account.peerId, self.product))
         }
     }
 
-    public func upgradeScreen(context: AccountContext, consuming material: CreatorProfileGift? = nil) -> Signal<GiftViewScreen?, NoError> {
+    public func craftResult(context: AccountContext, target: String?) -> Signal<StarGift.UniqueGift?, NoError> {
+        guard case let .generic(base) = self.product.gift, let kind = self.craftKind else { return .single(nil) }
+        if let target {
+            return CreatorCollectibleGift.craftTarget(context: context, input: target)
+        }
+        let variant = kind == .bear ? CreatorBearCatalog.randomVariant() : nil
+        return CreatorLocalUpgrade.resolve(context: context, base: base, kind: kind, id: Self.messageId(self.record), bearVariant: variant, crafted: true)
+        |> map { $0?.gift }
+    }
+
+    public func upgradeScreen(context: AccountContext) -> Signal<GiftViewScreen?, NoError> {
         guard case let .generic(base) = self.product.gift, self.product.canUpgrade,
               let kind = CreatorLocalUpgrade.kind(for: base.id) else {
             return .single(self.makeScreen(context: context))
         }
         let accountId = context.account.peerId.id._internalGetInt64Value()
-        if let material, !self.canCraft(with: material) { return .single(nil) }
         let variant = kind == .bear ? CreatorBearCatalog.randomVariant() : nil
-        return CreatorLocalUpgrade.resolve(context: context, base: base, kind: kind, id: Self.messageId(self.record), bearVariant: variant, crafted: material != nil)
+        return CreatorLocalUpgrade.resolve(context: context, base: base, kind: kind, id: Self.messageId(self.record), bearVariant: variant)
         |> deliverOnMainQueue
         |> map { resolved in
             guard let resolved, let data = try? JSONEncoder().encode(resolved.gift) else { return nil }
@@ -298,11 +294,8 @@ public struct CreatorProfileGift {
             let preview = resolved.preview
             return GiftViewScreen(
                 context: context, subject: .upgradePreview(base, preview, self.record.senderName),
-                creatorUpgrade: .init(gift: result, previewAttributes: preview, isCraft: material != nil, price: material == nil ? kind.price : 0,
+                creatorUpgrade: .init(gift: result, previewAttributes: preview, price: kind.price,
                                       transitionFile: kind == .diamond ? CreatorLocalUpgrade.shatterFile(context: context) : nil, commit: {
-                    if let material {
-                        return self.commitCraft(consuming: material, result: data, accountId: accountId)
-                    }
                     return CreatorGiftLedger.upgradeGift(self.key, result: data, price: kind.price, bearVariant: variant, accountId: accountId)
                 }),
                 creatorReferenceSlug: kind == .bear ? CreatorBearCatalog.referenceSlug : nil

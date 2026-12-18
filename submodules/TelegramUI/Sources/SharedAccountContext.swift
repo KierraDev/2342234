@@ -4932,6 +4932,10 @@ public final class SharedAccountContextImpl: SharedAccountContext {
         return GiftCraftScreen(context: context, gift: gift, profileGiftsContext: profileGiftsContext)
     }
     
+    public func makeCreatorGiftCraftScreen(context: AccountContext, gifts: [ProfileGiftsContext.State.StarGift], craft: @escaping ([Int]) -> Signal<StarGift.UniqueGift?, NoError>) -> ViewController {
+        return CreatorGiftCraftScreen(context: context, gifts: gifts, craft: craft)
+    }
+
     public func makeGiftDemoScreen(context: AccountContext) -> ViewController {
         return GiftDemoScreen(context: context)
     }

@@ -21,11 +21,14 @@ struct GiftItem: Equatable {
 final class CraftTableComponent: Component {
     enum Result {
         case gift(ProfileGiftsContext.State.StarGift)
+        case localGift(StarGift.UniqueGift)
         case fail
     }
     
     let context: AccountContext
     let gifts: [Int32: GiftItem]
+    let localGifts: [Int32: StarGift.Gift]
+    private var occupiedSlots: Set<Int32> { Set(self.gifts.keys).union(self.localGifts.keys) }
     let buttonColor: UIColor
     let isCrafting: Bool
     let result: Result?
@@ -40,6 +43,7 @@ final class CraftTableComponent: Component {
     public init(
         context: AccountContext,
         gifts: [Int32: GiftItem],
+        localGifts: [Int32: StarGift.Gift] = [:],
         buttonColor: UIColor,
         isCrafting: Bool,
         result: Result?,
@@ -51,6 +55,7 @@ final class CraftTableComponent: Component {
     ) {
         self.context = context
         self.gifts = gifts
+        self.localGifts = localGifts
         self.buttonColor = buttonColor
         self.isCrafting = isCrafting
         self.result = result
@@ -65,7 +70,7 @@ final class CraftTableComponent: Component {
         if lhs.context !== rhs.context {
             return false
         }
-        if lhs.gifts != rhs.gifts {
+        if lhs.gifts != rhs.gifts || lhs.localGifts != rhs.localGifts {
             return false
         }
         if lhs.buttonColor != rhs.buttonColor {
@@ -131,7 +136,7 @@ final class CraftTableComponent: Component {
                 
                 var availableStickers: [ComponentView<Empty>] = []
                 for (id, gift) in self.selectedGifts {
-                    if let id = id.base as? Int, component.gifts[Int32(id)] != nil {
+                    if let id = id.base as? Int, component.occupiedSlots.contains(Int32(id)) {
                         availableStickers.append(gift)
                     }
                 }
@@ -182,7 +187,7 @@ final class CraftTableComponent: Component {
                 
                 var availableStickers: [ComponentView<Empty>] = []
                 for (id, gift) in self.selectedGifts {
-                    if let id = id.base as? Int, component.gifts[Int32(id)] != nil {
+                    if let id = id.base as? Int, component.occupiedSlots.contains(Int32(id)) {
                         availableStickers.append(gift)
                     }
                 }
@@ -241,12 +246,12 @@ final class CraftTableComponent: Component {
                             transition.setAlpha(view: patternView, alpha: 1.0)
                             transition.animateBlur(layer: patternView.layer, fromRadius: 10.0, toRadius: 0.0)
                             
-                            Queue.mainQueue().after(1.0, {
-                                self.component?.finished(successView)
-                            })
                         })
                     }
-                    
+                    Queue.mainQueue().after(2.0) {
+                        self.component?.finished(successView)
+                    }
+
                     self.animationView.setSticker(successView, face: 0, mirror: isUpsideDown)
                 }
                 self.state?.updated()
@@ -322,9 +327,9 @@ final class CraftTableComponent: Component {
                                     diameter: 84.0,
                                     lineWidth: 5.0,
                                     fontSize: 18.0,
-                                    progress: CGFloat(permilleValue) / 10.0 / 100.0,
-                                    value: permilleValue / 10,
-                                    suffix: "%",
+                                    progress: component.localGifts.isEmpty ? CGFloat(permilleValue) / 1000.0 : CGFloat(component.localGifts.count) / 4.0,
+                                    value: component.localGifts.isEmpty ? permilleValue / 10 : component.localGifts.count,
+                                    suffix: component.localGifts.isEmpty ? "%" : "/4",
                                     isVisible: !component.isCrafting
                                 )
                             ))
@@ -399,6 +404,7 @@ final class CraftTableComponent: Component {
                         GiftSlotComponent(
                             context: component.context,
                             gift: gift,
+                            localGift: component.localGifts[Int32(index)],
                             buttonColor: component.buttonColor,
                             isCrafting: component.isCrafting,
                             action: {
@@ -421,9 +427,9 @@ final class CraftTableComponent: Component {
                 self.animationView.setStickers(stickerViews)
             }
             
-            if let previousComponent, previousComponent.isCrafting != component.isCrafting {
+            if let previousComponent, !previousComponent.isCrafting, component.isCrafting {
                 var indices: [Int] = []
-                for index in component.gifts.keys.sorted() {
+                for index in component.occupiedSlots.sorted() {
                     indices.append(Int(index))
                 }
                 
@@ -440,6 +446,8 @@ final class CraftTableComponent: Component {
                         if case let .unique(uniqueGift) = gift.gift {
                             self.setupSuccessAnimation(uniqueGift)
                         }
+                    case let .localGift(gift):
+                        self.setupSuccessAnimation(gift)
                     case .fail:
                         self.setupFailureAnimation()
                     default:
@@ -465,6 +473,8 @@ final class CraftTableComponent: Component {
 final class GiftSlotComponent: Component {
     let context: AccountContext
     let gift: GiftItem?
+    let localGift: StarGift.Gift?
+    private var giftId: Int64? { self.localGift?.id ?? self.gift?.gift.id }
     let buttonColor: UIColor
     let isCrafting: Bool
     let action: () -> Void
@@ -473,6 +483,7 @@ final class GiftSlotComponent: Component {
     public init(
         context: AccountContext,
         gift: GiftItem?,
+        localGift: StarGift.Gift? = nil,
         buttonColor: UIColor,
         isCrafting: Bool,
         action: @escaping () -> Void,
@@ -480,6 +491,7 @@ final class GiftSlotComponent: Component {
     ) {
         self.context = context
         self.gift = gift
+        self.localGift = localGift
         self.buttonColor = buttonColor
         self.isCrafting = isCrafting
         self.action = action
@@ -490,7 +502,7 @@ final class GiftSlotComponent: Component {
         if lhs.context !== rhs.context {
             return false
         }
-        if lhs.gift != rhs.gift {
+        if lhs.gift != rhs.gift || lhs.localGift != rhs.localGift {
             return false
         }
         if lhs.buttonColor != rhs.buttonColor {
@@ -549,7 +561,7 @@ final class GiftSlotComponent: Component {
             let backgroundFrame = CGRect(origin: .zero, size: availableSize).insetBy(dx: 1.0, dy: 1.0)
             self.backgroundView.update(size: backgroundFrame.size, cornerRadius: 28.0, isDark: true, tintColor: .init(kind: .custom(style: .default, color: component.buttonColor)), isInteractive: true, transition: .immediate)
             transition.setFrame(view: self.backgroundView, frame: backgroundFrame)
-            if component.gift == nil && component.isCrafting && previousComponent?.isCrafting == false {
+            if component.giftId == nil && component.isCrafting && previousComponent?.isCrafting == false {
                 transition.setBlur(layer: self.backgroundView.layer, radius: 10.0)
                 self.backgroundView.layer.animateAlpha(from: 1.0, to: 0.0, duration: 0.35, removeOnCompletion: false)
                 transition.setBlur(layer: self.addIcon.layer, radius: 10.0)
@@ -560,7 +572,7 @@ final class GiftSlotComponent: Component {
                 transition.setFrame(view: self.addIcon, frame: CGRect(origin: CGPoint(x: floor((backgroundFrame.width - icon.size.width) / 2.0), y: floor((backgroundFrame.height - icon.size.height) / 2.0)), size: icon.size))
             }
             
-            if previousComponent?.gift?.gift.id != component.gift?.gift.id {
+            if previousComponent?.giftId != component.giftId {
                 if let iconView = self.icon?.view {
                     if transition.animation.isImmediate {
                         iconView.removeFromSuperview()
@@ -574,7 +586,7 @@ final class GiftSlotComponent: Component {
                 self.icon = nil
             }
             
-            if (previousComponent?.gift?.gift.id == nil) != (component.gift?.gift.id == nil) || ((previousComponent?.isCrafting ?? false) != component.isCrafting && component.isCrafting) {
+            if (previousComponent?.giftId == nil) != (component.giftId == nil) || ((previousComponent?.isCrafting ?? false) != component.isCrafting && component.isCrafting) {
                 if let badgeView = self.badge?.view {
                     if transition.animation.isImmediate {
                         badgeView.removeFromSuperview()
@@ -600,7 +612,15 @@ final class GiftSlotComponent: Component {
                 self.removeIcon = nil
             }
             
-            if let gift = component.gift {
+            let subject: GiftItemComponent.Subject?
+            if let localGift = component.localGift {
+                subject = .starGift(gift: localGift, price: "")
+            } else if let gift = component.gift {
+                subject = .uniqueGift(gift: gift.gift, price: nil)
+            } else {
+                subject = nil
+            }
+            if let subject {
                 let icon: ComponentView<Empty>
                 var iconTransition = transition
                 if let current = self.icon {
@@ -621,7 +641,7 @@ final class GiftSlotComponent: Component {
                             theme: presentationData.theme,
                             strings: presentationData.strings,
                             peer: nil,
-                            subject: .uniqueGift(gift: gift.gift, price: nil),
+                            subject: subject,
                             ribbon: nil,
                             resellPrice: nil,
                             isHidden: false,
@@ -657,7 +677,7 @@ final class GiftSlotComponent: Component {
                 
                 if !component.isCrafting {
                     var buttonColor: UIColor = component.buttonColor
-                    if let backdropAttribute = gift.gift.attributes.first(where: { attribute in
+                    if let backdropAttribute = component.gift?.gift.attributes.first(where: { attribute in
                         if case .backdrop = attribute {
                             return true
                         } else {
@@ -667,46 +687,47 @@ final class GiftSlotComponent: Component {
                         buttonColor = UIColor(rgb: UInt32(bitPattern: innerColor)).withMultipliedBrightnessBy(0.65)
                     }
                     
-                    let badge: ComponentView<Empty>
-                    var badgeTransition = transition
-                    if let current = self.badge {
-                        badge = current
-                    } else {
-                        badgeTransition = .immediate
-                        badge = ComponentView()
-                        self.badge = badge
-                    }
-                    
-                    let badgeSize = badge.update(
-                        transition: badgeTransition,
-                        component: AnyComponent(
-                            ZStack([
-                                AnyComponentWithIdentity(id: "background", component: AnyComponent(
-                                    RoundedRectangle(color: buttonColor, cornerRadius: 13.5, size: CGSize(width: 54.0, height: 27.0))
-                                )),
-                                AnyComponentWithIdentity(id: "icon", component: AnyComponent(
-                                    Text(text: "\((gift.gift.craftChancePermille ?? 0) / 10)%", font: Font.semibold(17.0), color: .white)
-                                ))
-                            ])
-                        ),
-                        environment: {},
-                        containerSize: CGSize(width: 54.0, height: 27.0)
-                    )
-                    let badgeFrame = CGRect(origin: CGPoint(x: -6.0, y: -6.0 - UIScreenPixel), size: badgeSize)
-                    if let badgeView = badge.view {
-                        if badgeView.superview == nil {
-                            badgeView.isUserInteractionEnabled = false
-                            self.backgroundView.contentView.addSubview(badgeView)
-                            
-                            if !transition.animation.isImmediate {
-                                transition.animateAlpha(view: badgeView, from: 0.0, to: 1.0)
-                                transition.animateScale(view: badgeView, from: 0.01, to: 1.0)
-                            }
+                    if let gift = component.gift {
+                        let badge: ComponentView<Empty>
+                        var badgeTransition = transition
+                        if let current = self.badge {
+                            badge = current
+                        } else {
+                            badgeTransition = .immediate
+                            badge = ComponentView()
+                            self.badge = badge
                         }
-                        badgeTransition.setFrame(view: badgeView, frame: badgeFrame)
+                    
+                        let badgeSize = badge.update(
+                            transition: badgeTransition,
+                            component: AnyComponent(
+                                ZStack([
+                                    AnyComponentWithIdentity(id: "background", component: AnyComponent(
+                                        RoundedRectangle(color: buttonColor, cornerRadius: 13.5, size: CGSize(width: 54.0, height: 27.0))
+                                    )),
+                                    AnyComponentWithIdentity(id: "icon", component: AnyComponent(
+                                        Text(text: "\((gift.gift.craftChancePermille ?? 0) / 10)%", font: Font.semibold(17.0), color: .white)
+                                    ))
+                                ])
+                            ),
+                            environment: {},
+                            containerSize: CGSize(width: 54.0, height: 27.0)
+                        )
+                        let badgeFrame = CGRect(origin: CGPoint(x: -6.0, y: -6.0 - UIScreenPixel), size: badgeSize)
+                        if let badgeView = badge.view {
+                            if badgeView.superview == nil {
+                                badgeView.isUserInteractionEnabled = false
+                                self.backgroundView.contentView.addSubview(badgeView)
+                            
+                                if !transition.animation.isImmediate {
+                                    transition.animateAlpha(view: badgeView, from: 0.0, to: 1.0)
+                                    transition.animateScale(view: badgeView, from: 0.01, to: 1.0)
+                                }
+                            }
+                            badgeTransition.setFrame(view: badgeView, frame: badgeFrame)
+                        }
                     }
-                    
-                    
+
                     if let _ = component.removeAction {
                         let removeButton: ComponentView<Empty>
                         var removeButtonTransition = transition

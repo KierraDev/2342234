@@ -174,21 +174,18 @@ public struct CreatorGiftLedger: Codable, Equatable {
         return committed
     }
 
-    public static func craftGift(_ id: String, consuming materialId: String, result: Data, accountId: Int64, matchesBase: (ProfileGift) -> Bool) -> Bool {
+    public static func craftGift(_ id: String, consuming materialIds: [String], result: Data, accountId: Int64, matchesBase: (ProfileGift) -> Bool) -> Bool {
+        let keys = Set([id] + materialIds)
+        guard (1 ... 3).contains(materialIds.count), keys.count == materialIds.count + 1 else { return false }
         var committed = false
         Self.update(accountId: accountId) { ledger in
-            guard id != materialId,
-                  let source = ledger.savedProfileGifts?[id], let material = ledger.savedProfileGifts?[materialId],
-                  matchesBase(source), matchesBase(material),
-                  ledger.craftedGift(for: id) == nil, ledger.craftedGift(for: materialId) == nil,
-                  !ledger.upgradedBears.contains(id), !ledger.upgradedBears.contains(materialId),
-                  ledger.upgradedGift(for: id) == nil, ledger.upgradedGift(for: materialId) == nil,
-                  !ledger.isCraftingMaterial(id), !ledger.isCraftingMaterial(materialId) else {
-                return
-            }
-            var materials = ledger.craftingMaterials ?? []
-            materials.insert(materialId)
-            ledger.craftingMaterials = materials
+            guard keys.allSatisfy({ key in
+                guard let gift = ledger.savedProfileGifts?[key] else { return false }
+                return matchesBase(gift) && ledger.craftedGift(for: key) == nil
+                    && ledger.upgradedGift(for: key) == nil && !ledger.upgradedBears.contains(key)
+                    && !ledger.isCraftingMaterial(key)
+            }) else { return }
+            ledger.craftingMaterials = (ledger.craftingMaterials ?? []).union(materialIds)
             var results = ledger.craftedGiftData ?? [:]
             results[id] = result
             ledger.craftedGiftData = results
