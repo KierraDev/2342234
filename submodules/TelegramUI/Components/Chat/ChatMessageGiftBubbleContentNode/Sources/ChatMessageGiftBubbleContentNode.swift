@@ -580,7 +580,6 @@ public class ChatMessageGiftBubbleContentNode: ChatMessageBubbleContentNode {
                 var giftMessageText: String?
                 var giftMessageEntities: [MessageTextEntity]?
                 var giftMessagePeer: EnginePeer?
-                var titleAvatar: (peer: EnginePeer, range: NSRange)?
                 var giftMessageIsPlaceholder = false
                 var buttonTitle = item.presentationData.strings.Notification_PremiumGift_View
                 var buttonIcon: String?
@@ -758,16 +757,8 @@ public class ChatMessageGiftBubbleContentNode: ChatMessageBubbleContentNode {
                                         }
                                     }
                                 }
-                                if item.attributes.isCreatorGiftPreview, !isSelfGift,
-                                   let peerId = incoming ? senderPeerId : (toPeerId ?? item.message.id.peerId),
-                                   let peer = item.message.peers[peerId].flatMap(EnginePeer.init), !peer.compactDisplayTitle.isEmpty {
-                                    let name = "\u{2003}\u{00a0}" + peer.compactDisplayTitle
-                                    let strings = item.presentationData.strings
-                                    let formatted = incoming ? strings.Notification_StarGift_Title(name) : strings.Notification_StarGift_TitleTo(name)
-                                    title = formatted.string
-                                    if let argument = formatted.ranges.first {
-                                        titleAvatar = (peer, NSRange(location: argument.range.lowerBound, length: 1))
-                                    }
+                                if item.attributes.isCreatorGiftPreview, !isSelfGift {
+                                    title = item.presentationData.strings.Notification_StarGift_Gift
                                 }
                                 if let giftText, !giftText.isEmpty {
                                     text = giftText
@@ -1519,15 +1510,7 @@ public class ChatMessageGiftBubbleContentNode: ChatMessageBubbleContentNode {
                             } else {
                                 strongSelf.removeGiftMessageTextSelection(animated: false)
                                 strongSelf.giftMessageBackgroundNode.isHidden = true
-                                if let titleAvatar, let rect = titleLayout.rangeRects(in: titleAvatar.range)?.rects.first {
-                                    let size = CGSize(width: 16.0, height: 16.0)
-                                    let avatar = strongSelf.giftMessageAvatarNode
-                                    avatar.isHidden = false
-                                    avatar.frame = CGRect(x: titleFrame.minX + rect.midX - 8.0, y: titleFrame.minY + rect.midY - 8.0, width: size.width, height: size.height)
-                                    avatar.setPeer(context: item.context, theme: item.presentationData.theme.theme, peer: titleAvatar.peer, overrideImage: nil, synchronousLoad: synchronousLoads, displayDimensions: size)
-                                } else {
-                                    strongSelf.giftMessageAvatarNode.isHidden = true
-                                }
+                                strongSelf.giftMessageAvatarNode.isHidden = true
                                 strongSelf.giftMessageTextNode.textNode.isHidden = true
                                 if let giftMessageDustNode = strongSelf.giftMessageDustNode {
                                     giftMessageDustNode.removeFromSupernode()

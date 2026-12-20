@@ -147,16 +147,13 @@ final class CreatorChatGiftResolver {
             let decoder = JSONDecoder()
             for (slug, messages, options) in resolved {
                 for (id, caption) in messages {
-                    let gift: StarGift.UniqueGift
+                    var previous: StarGift.UniqueGift?
                     if let data = ledger.profileGift(for: creatorGiftKey(id))?.giftData,
                        case let .unique(saved)? = try? decoder.decode(StarGift.self, from: data),
                        saved.slug.lowercased() == slug {
-                        gift = saved
-                    } else if let options {
-                        gift = options.makeGift()
-                    } else {
-                        continue
+                        previous = saved
                     }
+                    guard let gift = options?.makeGift(previous: previous) ?? previous else { continue }
                     gifts[id] = creatorUniqueGiftAction(gift, caption: caption, entities: captionEntities[id], senderId: senderId)
                     save(.unique(gift), id: id, caption: caption, isBear: false)
                 }

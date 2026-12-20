@@ -7,10 +7,18 @@ import TelegramCore
 public enum CreatorCollectibleGift {
     public struct ChatGift {
         fileprivate let gift: StarGift.UniqueGift
-        fileprivate let backdrops: [StarGift.UniqueGift.Attribute]
+        fileprivate let matchedBackdrop: StarGift.UniqueGift.Attribute?
 
-        public func makeGift() -> StarGift.UniqueGift {
-            return CreatorCollectibleGift.displayGift(self.gift, backdrop: self.backdrops.randomElement(), crafted: false)
+        public func makeGift(previous: StarGift.UniqueGift?) -> StarGift.UniqueGift {
+            if let matchedBackdrop = self.matchedBackdrop {
+                return CreatorCollectibleGift.displayGift(self.gift, backdrop: matchedBackdrop, crafted: false)
+            }
+            if let previous { return previous }
+            let original = self.gift.attributes.first {
+                if case .backdrop = $0 { return true }
+                return false
+            }
+            return CreatorCollectibleGift.displayGift(self.gift, backdrop: original, crafted: false)
         }
     }
 
@@ -19,11 +27,7 @@ public enum CreatorCollectibleGift {
         |> mapToSignal { gift -> Signal<ChatGift?, NoError> in
             guard let gift, gift.number == Int32(exactly: command.giftNumber),
                   gift.slug.lowercased() == command.telegramSlug else { return .single(nil) }
-            let fallback = gift.attributes.filter {
-                if case .backdrop = $0 { return true }
-                return false
-            }
-            return context.engine.payments.getStarGiftUpgradeAttributes(giftId: gift.giftId)
+            let backdrops = context.engine.payments.getStarGiftUpgradeAttributes(giftId: gift.giftId)
             |> map { attributes in
                 return (attributes ?? []).filter {
                     if case .backdrop = $0 { return true }
@@ -31,11 +35,13 @@ public enum CreatorCollectibleGift {
                 }
             }
             |> filter { !$0.isEmpty }
-            |> then(.single(fallback))
-            |> timeout(5.0, queue: .mainQueue(), alternate: .single(fallback))
+            |> then(.single([]))
+            |> timeout(5.0, queue: .mainQueue(), alternate: .single([]))
             |> take(1)
-            |> map { backdrops -> ChatGift? in
-                return ChatGift(gift: gift, backdrops: backdrops)
+            return combineLatest(backdrops, CreatorGiftBackdrop.modelColor(context: context, gift: gift))
+            |> map { backdrops, color -> ChatGift? in
+                let match = color.flatMap { CreatorGiftBackdrop.closest(to: $0, in: backdrops) }
+                return ChatGift(gift: gift, matchedBackdrop: match)
             }
         }
     }
