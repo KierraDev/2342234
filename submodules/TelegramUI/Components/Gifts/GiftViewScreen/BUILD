@@ -31,8 +31,6 @@ swift_library(
         "//submodules/TelegramUI/Components/ListSectionComponent",
         "//submodules/TelegramUI/Components/ListActionItemComponent",
         "//submodules/TelegramUI/Components/LottieComponent",
-        "//submodules/LottieBinding",
-        "//submodules/GZip",
         "//submodules/TelegramUI/Components/PlainButtonComponent",
         "//submodules/TelegramUI/Components/ButtonComponent",
         "//submodules/AppBundle",

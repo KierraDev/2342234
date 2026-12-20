@@ -5,47 +5,6 @@ import SwiftSignalKit
 import TelegramCore
 
 public enum CreatorCollectibleGift {
-    public struct ChatGift {
-        fileprivate let gift: StarGift.UniqueGift
-        fileprivate let matchedBackdrop: StarGift.UniqueGift.Attribute?
-
-        public func makeGift(previous: StarGift.UniqueGift?) -> StarGift.UniqueGift {
-            if let matchedBackdrop = self.matchedBackdrop {
-                return CreatorCollectibleGift.displayGift(self.gift, backdrop: matchedBackdrop, crafted: false)
-            }
-            if let previous { return previous }
-            let original = self.gift.attributes.first {
-                if case .backdrop = $0 { return true }
-                return false
-            }
-            return CreatorCollectibleGift.displayGift(self.gift, backdrop: original, crafted: false)
-        }
-    }
-
-    public static func chatGift(context: AccountContext, command: CreatorGiftCommand) -> Signal<ChatGift?, NoError> {
-        return Self.referenceGift(context: context, slug: command.telegramSlug)
-        |> mapToSignal { gift -> Signal<ChatGift?, NoError> in
-            guard let gift, gift.number == Int32(exactly: command.giftNumber),
-                  gift.slug.lowercased() == command.telegramSlug else { return .single(nil) }
-            let backdrops = context.engine.payments.getStarGiftUpgradeAttributes(giftId: gift.giftId)
-            |> map { attributes in
-                return (attributes ?? []).filter {
-                    if case .backdrop = $0 { return true }
-                    return false
-                }
-            }
-            |> filter { !$0.isEmpty }
-            |> then(.single([]))
-            |> timeout(5.0, queue: .mainQueue(), alternate: .single([]))
-            |> take(1)
-            return combineLatest(backdrops, CreatorGiftBackdrop.modelColor(context: context, gift: gift))
-            |> map { backdrops, color -> ChatGift? in
-                let match = color.flatMap { CreatorGiftBackdrop.closest(to: $0, in: backdrops) }
-                return ChatGift(gift: gift, matchedBackdrop: match)
-            }
-        }
-    }
-
     static func referenceGift(context: AccountContext, slug: String) -> Signal<StarGift.UniqueGift?, NoError> {
         return context.engine.payments.getUniqueStarGift(slug: slug)
         |> map(Optional.init)
@@ -108,35 +67,12 @@ public enum CreatorCollectibleGift {
     }
 
     public static func lookup(context: AccountContext, command: CreatorGiftCommand, crafted: Bool = false) -> Signal<StarGift.UniqueGift?, NoError> {
-        let payments = context.engine.payments
         let slug = command.telegramSlug
-        return payments.getUniqueStarGift(slug: slug)
+        return Self.referenceGift(context: context, slug: slug)
         |> map { gift -> StarGift.UniqueGift? in
-            guard gift.number == Int32(exactly: command.giftNumber), gift.slug.lowercased() == slug else { return nil }
-            return gift
-        }
-        |> `catch` { _ -> Signal<StarGift.UniqueGift?, NoError> in .single(nil) }
-        |> mapToSignal { gift -> Signal<StarGift.UniqueGift?, NoError> in
-            guard let gift else { return .single(nil) }
-            if let backdrop = gift.attributes.first(where: Self.isBlackBackdrop) {
-                return .single(Self.displayGift(gift, backdrop: backdrop, crafted: crafted))
-            }
-            return payments.getStarGiftUpgradeAttributes(giftId: gift.giftId)
-            |> map { $0?.first(where: Self.isBlackBackdrop) }
-            |> filter { $0 != nil }
-            |> then(.single(nil))
-            |> timeout(5.0, queue: .mainQueue(), alternate: .single(nil))
-            |> take(1)
-            |> mapToSignal { backdrop -> Signal<StarGift.UniqueGift?, NoError> in
-                if let backdrop {
-                    return .single(Self.displayGift(gift, backdrop: backdrop, crafted: crafted))
-                }
-                return Self.referenceGift(context: context, slug: "PlushPepe-1802")
-                |> map { reference in
-                    guard let officialBlack = reference?.attributes.first(where: Self.isBlackBackdrop) else { return nil }
-                    return Self.displayGift(gift, backdrop: officialBlack, crafted: crafted)
-                }
-            }
+            guard let gift, gift.number == Int32(exactly: command.giftNumber),
+                  gift.slug.lowercased() == slug else { return nil }
+            return Self.displayGift(gift, crafted: crafted)
         }
     }
 
@@ -158,26 +94,16 @@ public enum CreatorCollectibleGift {
         return CreatorLocalUpgrade.restoredGift(context: context, gift: gift)
     }
 
-    private static func isBlackBackdrop(_ attribute: StarGift.UniqueGift.Attribute) -> Bool {
-        if case let .backdrop(name, _, _, _, _, _, _) = attribute {
-            return name.caseInsensitiveCompare("Black") == .orderedSame
-        }
-        return false
-    }
-
-    private static func displayGift(_ gift: StarGift.UniqueGift, backdrop: StarGift.UniqueGift.Attribute?, crafted: Bool) -> StarGift.UniqueGift {
-        var attributes = gift.attributes.compactMap { attribute -> StarGift.UniqueGift.Attribute? in
+    private static func displayGift(_ gift: StarGift.UniqueGift, crafted: Bool) -> StarGift.UniqueGift {
+        let attributes = gift.attributes.compactMap { attribute -> StarGift.UniqueGift.Attribute? in
             switch attribute {
             case let .model(name, file, rarity, wasCrafted):
                 return .model(name: name, file: file, rarity: rarity, crafted: crafted || wasCrafted)
-            case .pattern:
+            case .pattern, .backdrop:
                 return attribute
-            default:
+            case .originalInfo:
                 return nil
             }
-        }
-        if let backdrop {
-            attributes.append(backdrop)
         }
         return StarGift.UniqueGift(
             id: gift.id, giftId: gift.giftId, title: gift.title, number: gift.number, slug: gift.slug, owner: nil,

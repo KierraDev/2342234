@@ -46,7 +46,7 @@ struct CreatorChatGiftState {
 
 final class CreatorChatGiftResolver {
     private struct CachedGift {
-        let gift: CreatorCollectibleGift.ChatGift?
+        let gift: StarGift.UniqueGift?
         let expiry: Date
     }
 
@@ -103,7 +103,7 @@ final class CreatorChatGiftResolver {
             self.lookup(item.command)
             |> map { (item.command.telegramSlug, item.messages, $0) }
         }
-        let resolved: Signal<[(String, [(EngineMessage.Id, String?)], CreatorCollectibleGift.ChatGift?)], NoError> = requests.isEmpty ? .single([]) : combineLatest(requests)
+        let resolved: Signal<[(String, [(EngineMessage.Id, String?)], StarGift.UniqueGift?)], NoError> = requests.isEmpty ? .single([]) : combineLatest(requests)
         let regular: Signal<[StarGift.Gift], NoError>
         if regularMessages.isEmpty {
             regular = .single([])
@@ -145,7 +145,7 @@ final class CreatorChatGiftResolver {
                 gifts[id] = .giftStars(currency: "XTR", amount: count, count: count, cryptoCurrency: nil, cryptoAmount: nil, transactionId: nil)
             }
             let decoder = JSONDecoder()
-            for (slug, messages, options) in resolved {
+            for (slug, messages, resolvedGift) in resolved {
                 for (id, caption) in messages {
                     var previous: StarGift.UniqueGift?
                     if let data = ledger.profileGift(for: creatorGiftKey(id))?.giftData,
@@ -153,7 +153,7 @@ final class CreatorChatGiftResolver {
                        saved.slug.lowercased() == slug {
                         previous = saved
                     }
-                    guard let gift = options?.makeGift(previous: previous) ?? previous else { continue }
+                    guard let gift = resolvedGift ?? previous else { continue }
                     gifts[id] = creatorUniqueGiftAction(gift, caption: caption, entities: captionEntities[id], senderId: senderId)
                     save(.unique(gift), id: id, caption: caption, isBear: false)
                 }
@@ -196,12 +196,12 @@ final class CreatorChatGiftResolver {
         }
     }
 
-    private func lookup(_ command: CreatorGiftCommand) -> Signal<CreatorCollectibleGift.ChatGift?, NoError> {
+    private func lookup(_ command: CreatorGiftCommand) -> Signal<StarGift.UniqueGift?, NoError> {
         let slug = command.telegramSlug
         if let cached = self.cache[slug], cached.expiry > Date() {
             return .single(cached.gift)
         }
-        let resolved = CreatorCollectibleGift.chatGift(context: self.context, command: command)
+        let resolved = CreatorCollectibleGift.lookup(context: self.context, command: command)
         |> deliverOnMainQueue
         |> map { [weak self] gift in
             if let self {
