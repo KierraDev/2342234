@@ -57,6 +57,17 @@ public struct CreatorGiftCommand: Equatable {
         return parse(text) != nil
     }
 
+    fileprivate static func parseBareCollectible(_ text: String) -> CreatorGiftCommand? {
+        let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let token = value.split(maxSplits: 1, whereSeparator: \.isWhitespace).first,
+              let separator = token.lastIndex(of: "-"),
+              token[..<separator].utf8.contains(where: { (65 ... 90).contains($0) || (97 ... 122).contains($0) }),
+              CreatorChatCommand.amount(token[token.index(after: separator)...], maximum: Int64(Int32.max)) != nil else {
+            return nil
+        }
+        return Self.parse("gift \(value)")
+    }
+
     public static func parseCraftTarget(_ text: String) -> CreatorGiftCommand? {
         let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if let command = self.parse(value) {
@@ -130,10 +141,10 @@ public enum CreatorChatCommand: Equatable {
         return value
     }
 
-    public static func parse(_ text: String) -> CreatorChatCommand? {
+    public static func parse(_ text: String, allowBareCollectible: Bool = true) -> CreatorChatCommand? {
         let parts = text.trimmingCharacters(in: .whitespacesAndNewlines).split(maxSplits: 2, whereSeparator: { $0.isWhitespace })
         guard parts.count >= 2, ["gift", "/gift"].contains(parts[0].lowercased()) else {
-            return nil
+            return allowBareCollectible ? CreatorGiftCommand.parseBareCollectible(text).map(Self.collectible) : nil
         }
         switch parts[1].lowercased() {
         case "stars":
@@ -163,6 +174,13 @@ extension CreatorGiftCommand {
     public static func runTests() {
         assert(parse("gift plushpepe 1337")?.telegramSlug == "plushpepe-1337")
         assert(CreatorChatCommand.parse("/gift PlushPepe-1337 hello") == .collectible(CreatorGiftCommand(collectionSlug: "plushpepe", giftNumber: 1337, caption: "hello")))
+        let moneyPot = CreatorGiftCommand(collectionSlug: "moneypot", giftNumber: 12045, caption: "привет 🎁\nкак дела?")
+        assert(CreatorChatCommand.parse("MoneyPot-12045 привет 🎁\nкак дела?") == .collectible(moneyPot))
+        assert(CreatorChatCommand.parse("gift moneypot 12045 привет 🎁\nкак дела?") == .collectible(moneyPot))
+        assert(CreatorChatCommand.parse("moneypot-12045") == .collectible(CreatorGiftCommand(collectionSlug: "moneypot", giftNumber: 12045)))
+        assert(CreatorChatCommand.parse("moneypot-12045 привет", allowBareCollectible: false) == nil)
+        assert(CreatorChatCommand.parse("2026-12-20 привет") == nil)
+        assert(CreatorChatCommand.parse("moneypot 12045 привет") == nil)
         assert(CreatorChatCommand.parse("/gift easterbear hello") == .regular(query: "easterbear", caption: "hello"))
         assert(parse("gift low-rider-777")?.telegramSlug == "lowrider-777")
         assert(parse("  GIFT   Plush-Pepe  999  \u{43F}\u{440}\u{438}\u{432}\u{435}\u{442}  🌟   ")?.caption == "\u{43F}\u{440}\u{438}\u{432}\u{435}\u{442}  🌟")
