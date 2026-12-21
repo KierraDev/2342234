@@ -31,6 +31,7 @@ private enum CreatorModeLink: Hashable {
     case starsBalance
     case audioScene
     case stopAudioScene
+    case customGifts
 }
 
 private typealias CreatorModeEntry = SGItemListUIEntry<CreatorModeSection, CreatorModeToggle, AnyHashable, AnyHashable, CreatorModeLink, AnyHashable>
@@ -54,6 +55,7 @@ public func creatorModeSettingsController(context: AccountContext) -> ViewContro
     }
     var presentAmount: (() -> Void)?
     var presentAudio: (() -> Void)?
+    var presentCustomGifts: (() -> Void)?
     var pushController: ((ViewController) -> Void)?
     let arguments = CreatorModeArguments(context: context, setBoolValue: { setting, value in
         _ = updateSettings { updated in
@@ -65,6 +67,10 @@ public func creatorModeSettingsController(context: AccountContext) -> ViewContro
             }
         }
     }, openDisclosureLink: { link in
+        if link == .customGifts {
+            presentCustomGifts?()
+            return
+        }
         if link == .audioScene {
             presentAudio?()
             return
@@ -150,6 +156,7 @@ public func creatorModeSettingsController(context: AccountContext) -> ViewContro
         }
         entries.append(.header(id: 8, section: .commands, text: i18n("CreatorMode.Commands", language), badge: nil))
         entries.append(.notice(id: 9, section: .commands, text: i18n("CreatorMode.CommandExamples", language)))
+        entries.append(.disclosure(id: 14, section: .commands, link: .customGifts, text: language.hasPrefix("ru") ? "Свои подарки" : "Custom gifts"))
         if settings.enabled {
             let balanceTitle = "\(i18n("CreatorMode.StarsBalance", language)) · \(ledger.balance) ⭐"
             if context.starsContext != nil {
@@ -174,6 +181,11 @@ public func creatorModeSettingsController(context: AccountContext) -> ViewContro
         return (controllerState, (listState, arguments))
     }
     let controller = ItemListController(context: context, state: signal)
+    presentCustomGifts = { [weak controller] in
+        let russian = context.sharedContext.currentPresentationData.with { $0.strings.baseLanguageCode.hasPrefix("ru") }
+        let screen = CreatorCustomGiftController(accountId: accountId, russian: russian)
+        controller?.present(UINavigationController(rootViewController: screen), animated: true)
+    }
     presentAudio = { [weak controller] in
         guard let controller else { return }
         let screen = CreatorAudioSceneController(context: context, openChat: { [weak controller] peer in

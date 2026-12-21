@@ -68,6 +68,7 @@ final class CreatorChatGiftResolver {
         let senderId = EnginePeer.Id(namespace: Namespaces.Peer.CloudUser, id: ._internalFromInt64Value(appearanceId))
         var collectibles: [String: (command: CreatorGiftCommand, messages: [(EngineMessage.Id, String?)])] = [:]
         var regularMessages: [(id: EngineMessage.Id, query: String, caption: String?)] = []
+        var customMessages: [(id: EngineMessage.Id, alias: String, caption: String?)] = []
         var stars: [EngineMessage.Id: Int64] = [:]
         var dates: [EngineMessage.Id: Int32] = [:]
         var captionEntities: [EngineMessage.Id: [MessageTextEntity]] = [:]
@@ -87,6 +88,9 @@ final class CreatorChatGiftResolver {
                 captionEntities[message.id] = creatorCaptionEntities(message, caption: caption)
             case let .regular(query, caption):
                 regularMessages.append((message.id, query, caption))
+                captionEntities[message.id] = creatorCaptionEntities(message, caption: caption)
+            case let .custom(alias, caption):
+                customMessages.append((message.id, alias, caption))
                 captionEntities[message.id] = creatorCaptionEntities(message, caption: caption)
             case let .stars(count):
                 stars[message.id] = count
@@ -125,8 +129,9 @@ final class CreatorChatGiftResolver {
         }
         let catalog = regularMessages.isEmpty ? nil : self.bearCatalog
 
-        return combineLatest(queue: .mainQueue(), sender, resolved, regular, CreatorGiftLedger.observe(accountId: accountId))
-        |> map { sender, resolved, regular, ledger in
+        let custom = customMessages.isEmpty ? .single([]) : CreatorCustomGiftLibrary.observe(accountId: accountId)
+        return combineLatest(queue: .mainQueue(), sender, resolved, regular, CreatorGiftLedger.observe(accountId: accountId), custom)
+        |> map { sender, resolved, regular, ledger, custom in
             var gifts: [EngineMessage.Id: TelegramMediaActionType] = [:]
             var profileGifts: [CreatorGiftLedger.ProfileGift] = []
             let encoder = JSONEncoder()
@@ -180,16 +185,33 @@ final class CreatorChatGiftResolver {
                         let upgraded = catalog.gift(bear, id: id, variant: variant, crafted: ledger.isCraftedBear(key))
                         gifts[id] = creatorUniqueGiftAction(upgraded, caption: caption, entities: captionEntities[id], senderId: senderId, isCrafted: ledger.isCraftedBear(key))
                     } else {
-                        gifts[id] = .starGift(
-                            gift: .generic(bear), convertStars: nil, text: caption, entities: captionEntities[id], nameHidden: false,
-                            savedToProfile: false, converted: false, upgraded: false,
-                            canUpgrade: CreatorLocalUpgrade.kind(for: bear.id) != nil && !ledger.isCraftingMaterial(key), upgradeStars: nil,
-                            isRefunded: false, isPrepaidUpgrade: false, upgradeMessageId: nil, peerId: nil, senderId: senderId,
-                            savedId: nil, prepaidUpgradeHash: nil, giftMessageId: nil, upgradeSeparate: false,
-                            isAuctionAcquired: false, toPeerId: nil, number: nil
+                        gifts[id] = creatorRegularGiftAction(
+                            bear, caption: caption, entities: captionEntities[id], senderId: senderId,
+                            canUpgrade: CreatorLocalUpgrade.kind(for: bear.id) != nil && !ledger.isCraftingMaterial(key)
                         )
                     }
                 }
+            }
+            var customByAlias: [String: StarGift.Gift] = [:]
+            for (id, alias, caption) in customMessages {
+                let gift: StarGift.Gift
+                if let data = ledger.profileGift(for: creatorGiftKey(id))?.giftData,
+                   case let .generic(saved)? = try? decoder.decode(StarGift.self, from: data),
+                   CreatorCustomGiftLibrary.isCustomId(saved.id),
+                   saved.file.fileName == "creator_custom_\(saved.id)_\(alias).tgs" {
+                    CreatorBearCatalog.restoreCustomAnimation(context: self.context, gift: saved)
+                    gift = saved
+                } else if let cached = customByAlias[alias] {
+                    gift = cached
+                } else if let entry = custom.first(where: { $0.alias == alias }),
+                          let imported = CreatorBearCatalog.customGift(context: self.context, entry: entry) {
+                    customByAlias[alias] = imported
+                    gift = imported
+                } else {
+                    continue
+                }
+                gifts[id] = creatorRegularGiftAction(gift, caption: caption, entities: captionEntities[id], senderId: senderId, canUpgrade: false)
+                save(.generic(gift), id: id, caption: caption, isBear: false)
             }
             CreatorGiftLedger.saveProfileGifts(profileGifts, accountId: accountId)
             return CreatorChatGiftState(gifts: gifts, sender: sender)
@@ -229,6 +251,16 @@ private func creatorCaptionEntities(_ message: EngineRawMessage, caption: String
         return MessageTextEntity(range: lower ..< upper, type: entity.type)
     }
     return rebased.isEmpty ? nil : rebased
+}
+
+private func creatorRegularGiftAction(_ gift: StarGift.Gift, caption: String?, entities: [MessageTextEntity]?, senderId: EnginePeer.Id, canUpgrade: Bool) -> TelegramMediaActionType {
+    return .starGift(
+        gift: .generic(gift), convertStars: nil, text: caption, entities: entities, nameHidden: false,
+        savedToProfile: false, converted: false, upgraded: false, canUpgrade: canUpgrade, upgradeStars: nil,
+        isRefunded: false, isPrepaidUpgrade: false, upgradeMessageId: nil, peerId: nil, senderId: senderId,
+        savedId: nil, prepaidUpgradeHash: nil, giftMessageId: nil, upgradeSeparate: false,
+        isAuctionAcquired: false, toPeerId: nil, number: nil
+    )
 }
 
 private func creatorUniqueGiftAction(_ gift: StarGift.UniqueGift, caption: String?, entities: [MessageTextEntity]?, senderId: EnginePeer.Id, isCrafted: Bool = false) -> TelegramMediaActionType {

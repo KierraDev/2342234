@@ -161,6 +161,31 @@ public struct CreatorBearCatalog {
               let data = try? Data(contentsOf: url) else {
             return nil
         }
+        return Self.file(context: context, named: name, id: id, data: data)
+    }
+
+    public static func customGift(context: AccountContext, entry: CreatorCustomGiftLibrary.Gift) -> StarGift.Gift? {
+        let accountId = context.account.peerId.id._internalGetInt64Value()
+        guard let data = CreatorCustomGiftLibrary.asset(accountId: accountId, id: entry.id) else { return nil }
+        let file = Self.file(context: context, named: entry.assetName, id: entry.id, data: data)
+        return StarGift.Gift(
+            id: entry.id, title: entry.title, file: file, price: 0, convertStars: 0,
+            availability: nil, soldOut: nil, flags: [], upgradeStars: nil, releasedBy: nil,
+            perUserLimit: nil, lockedUntilDate: nil, auctionSlug: nil, auctionGiftsPerRound: nil,
+            auctionStartDate: nil, upgradeVariantsCount: nil, background: nil
+        )
+    }
+
+    public static func restoreCustomAnimation(context: AccountContext, gift: StarGift.Gift) {
+        guard CreatorCustomGiftLibrary.isCustomId(gift.id) else { return }
+        let resourceId = EngineMediaResource.Id(gift.file.resource.id)
+        let resources = context.engine.resources
+        guard resources.completedResourcePath(id: resourceId) == nil,
+              let data = CreatorCustomGiftLibrary.asset(accountId: context.account.peerId.id._internalGetInt64Value(), id: gift.id) else { return }
+        resources.storeResourceData(id: resourceId, data: data, synchronous: true)
+    }
+
+    private static func file(context: AccountContext, named name: String, id: Int64, data: Data) -> TelegramMediaFile {
         let resource = LocalFileMediaResource(fileId: id, size: Int64(data.count))
         let resourceId = EngineMediaResource.Id(resource.id)
         let resources = context.engine.resources
@@ -237,6 +262,7 @@ public struct CreatorProfileGift {
                 }
                 let canUpgrade: Bool
                 if case let .generic(base) = gift {
+                    CreatorBearCatalog.restoreCustomAnimation(context: context, gift: base)
                     canUpgrade = CreatorLocalUpgrade.kind(for: base.id) != nil
                 } else {
                     canUpgrade = false

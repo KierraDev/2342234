@@ -90,6 +90,7 @@ public enum CreatorChatCommand: Equatable {
     case stars(Int64)
     case bear(caption: String?)
     case regular(query: String, caption: String?)
+    case custom(alias: String, caption: String?)
 
     public static let maximumStars: Int64 = 1_000_000_000
 
@@ -124,12 +125,23 @@ public enum CreatorChatCommand: Equatable {
         return String(value.lowercased().filter { $0.isLetter || $0.isNumber })
     }
 
+    public static func customAlias(_ value: String) -> String? {
+        let alias = value.lowercased()
+        guard alias.utf8.count <= 32, let first = alias.utf8.first, (97 ... 122).contains(first),
+              alias.utf8.allSatisfy({ (97 ... 122).contains($0) || (48 ... 57).contains($0) || $0 == 45 || $0 == 95 }) else {
+            return nil
+        }
+        return alias
+    }
+
     public var isRecognizedPreview: Bool {
         switch self {
         case let .regular(query, _):
             return Self.regularGiftAliases[Self.regularGiftName(query)] != nil || Int64(query).flatMap { Self.archivedGifts[$0] } != nil
         case .collectible, .stars, .bear:
             return true
+        case .custom:
+            return false
         }
     }
 
@@ -157,6 +169,11 @@ public enum CreatorChatCommand: Equatable {
             let tail = parts[2].split(maxSplits: 1, whereSeparator: { $0.isWhitespace })
             guard let query = tail.first else { return nil }
             return .regular(query: String(query), caption: tail.count == 2 ? String(tail[1]) : nil)
+        case "custom":
+            guard parts.count == 3 else { return nil }
+            let tail = parts[2].split(maxSplits: 1, whereSeparator: \.isWhitespace)
+            guard let token = tail.first, let alias = Self.customAlias(String(token)) else { return nil }
+            return .custom(alias: alias, caption: tail.count == 2 ? String(tail[1]) : nil)
         default:
             let query = String(parts[1])
             if Self.regularGiftAliases[Self.regularGiftName(query)] == nil,
@@ -200,6 +217,10 @@ extension CreatorGiftCommand {
         assert(CreatorChatCommand.parse("gift heart 100") == .regular(query: "heart", caption: "100"))
         assert(CreatorChatCommand.parse("gift regular 5170521118301225164 123") == .regular(query: "5170521118301225164", caption: "123"))
         assert(CreatorChatCommand.parse("gift regular") == nil)
+        assert(CreatorChatCommand.parse("/gift custom Winter-Bear Для тебя 🎁") == .custom(alias: "winter-bear", caption: "Для тебя 🎁"))
+        assert(CreatorChatCommand.parse("gift custom winter_bear") == .custom(alias: "winter_bear", caption: nil))
+        assert(CreatorChatCommand.parse("gift custom ../bear") == nil)
+        assert(CreatorChatCommand.parse("gift custom") == nil)
         for (id, gift) in CreatorChatCommand.archivedGifts {
             assert(CreatorChatCommand.parse("gift \(gift.alias) caption") == .regular(query: gift.alias, caption: "caption"))
             assert(CreatorChatCommand.parse("gift regular \(id)")?.isRecognizedPreview == true)

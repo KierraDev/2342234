@@ -107,10 +107,12 @@ final class CreatorAudioPlayback {
         |> mapToSignal { peer, catalog, emoji -> Signal<Plan?, NoError> in
             guard let peer, let emoji else { return .single(nil) }
             let gifts = catalog ?? []
+            let accountId = context.account.peerId.id._internalGetInt64Value()
+            let customAliases = Set(((try? CreatorCustomGiftLibrary.load(accountId: accountId)) ?? []).map(\.alias))
             var resolved: [CreatorAudioLine] = []
             var collectibles: Set<String> = []
             for cue in cues {
-                guard let gift = Self.command(cue.gift, catalog: gifts) else { return .single(nil) }
+                guard let gift = Self.command(cue.gift, catalog: gifts, customAliases: customAliases) else { return .single(nil) }
                 var cue = cue
                 cue.gift = gift.prefix
                 resolved.append(cue)
@@ -130,10 +132,14 @@ final class CreatorAudioPlayback {
         |> take(1)
     }
 
-    private static func command(_ value: String, catalog: [StarGift]) -> (prefix: String, slug: String?)? {
+    private static func command(_ value: String, catalog: [StarGift], customAliases: Set<String>) -> (prefix: String, slug: String?)? {
         let text = value.trimmingCharacters(in: .whitespacesAndNewlines)
         let hasPrefix = text.lowercased().hasPrefix("gift ") || text.lowercased().hasPrefix("/gift ")
         let withPrefix = hasPrefix ? text : "gift " + text
+        if case let .custom(alias, caption)? = CreatorChatCommand.parse(withPrefix) {
+            guard caption == nil, customAliases.contains(alias) else { return nil }
+            return ("gift custom " + alias, nil)
+        }
         if let command = CreatorGiftCommand.parseCraftTarget(text), command.caption == nil,
            CreatorChatCommand.regularGiftAliases[CreatorChatCommand.regularGiftName(text)] == nil {
             return ("gift " + command.telegramSlug, command.telegramSlug)
