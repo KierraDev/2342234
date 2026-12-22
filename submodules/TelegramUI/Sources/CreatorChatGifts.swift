@@ -7,26 +7,36 @@ import SwiftSignalKit
 import TelegramCore
 
 func creatorGiftKey(_ id: EngineMessage.Id) -> String {
-    return "\(id.peerId.id._internalGetInt64Value()):\(id.namespace):\(id.id)"
+    let key = "\(id.peerId.id._internalGetInt64Value()):\(id.namespace):\(id.id)"
+    return id.peerId.namespace == Namespaces.Peer.CloudUser ? key : "\(id.peerId.namespace._internalGetInt32Value()):\(key)"
 }
 
 struct CreatorChatGiftState {
     let gifts: [EngineMessage.Id: TelegramMediaActionType]
     let sender: EnginePeer?
+    let sourceAuthorId: EnginePeer.Id?
 
     static var empty: CreatorChatGiftState {
-        return CreatorChatGiftState(gifts: [:], sender: nil)
+        return CreatorChatGiftState(gifts: [:], sender: nil, sourceAuthorId: nil)
     }
 
     func render(_ entry: ChatHistoryEntry) -> ChatHistoryEntry {
+        if case let .MessageGroupEntry(groupId, messages, presentationData) = entry {
+            return .MessageGroupEntry(groupId, messages.map { message in
+                let updated = self.render(.MessageEntry(message.0, presentationData, message.1, message.4, message.2, message.3))
+                if case let .MessageEntry(updatedMessage, _, isRead, location, selection, attributes) = updated {
+                    return (updatedMessage, isRead, selection, attributes, location)
+                }
+                return message
+            }, presentationData)
+        }
         guard case let .MessageEntry(message, presentationData, isRead, location, selection, attributes) = entry,
-              let sender = self.sender else {
+              let sender = self.sender, message.flags.contains(.Incoming),
+              let author = message.author.flatMap(EnginePeer.init), author.id == self.sourceAuthorId else {
             return entry
         }
+        let displayAuthor = creatorDisplayPeer(sender, retaining: author)._asPeer()
         guard let gift = self.gifts[message.id] else {
-            guard message.flags.contains(.Incoming), message.author?.id == message.id.peerId,
-                  let author = message.author.flatMap(EnginePeer.init) else { return entry }
-            let displayAuthor = creatorDisplayPeer(sender, retaining: author)._asPeer()
             var peers = message.peers
             peers[displayAuthor.id] = displayAuthor
             let displayMessage = message.withUpdatedPeers(peers).withUpdatedAuthor(displayAuthor)
@@ -34,8 +44,11 @@ struct CreatorChatGiftState {
         }
         var peers = message.peers
         peers[sender.id] = sender._asPeer()
+        if message.id.peerId != author.id {
+            peers[displayAuthor.id] = displayAuthor
+        }
         let displayMessage = message.withUpdatedPeers(peers)
-            .withUpdatedAuthor(sender._asPeer())
+            .withUpdatedAuthor(message.id.peerId == author.id ? sender._asPeer() : displayAuthor)
             .withUpdatedMedia([TelegramMediaAction(action: gift)])
             .withUpdatedText("")
         var displayAttributes = attributes
@@ -59,12 +72,19 @@ final class CreatorChatGiftResolver {
     }
 
     func resolve(view: EngineRawMessageHistoryView, chatId: EnginePeer.Id, settings: CreatorSceneSettings) -> Signal<CreatorChatGiftState, NoError> {
-        guard settings.isActive, settings.targetChatPeerId == chatId.id._internalGetInt64Value(),
+        guard settings.isActive, settings.matchesTarget(id: chatId.id._internalGetInt64Value(), namespace: chatId.namespace._internalGetInt32Value()),
               let appearanceId = settings.appearanceProfilePeerId else {
             return .single(.empty)
         }
 
         let accountId = self.context.account.peerId.id._internalGetInt64Value()
+        let sourceAuthorId: EnginePeer.Id
+        if settings.usesGroupTarget {
+            guard let groupSender = settings.groupSenderPeerId, groupSender != accountId else { return .single(.empty) }
+            sourceAuthorId = EnginePeer.Id(namespace: Namespaces.Peer.CloudUser, id: ._internalFromInt64Value(groupSender))
+        } else {
+            sourceAuthorId = chatId
+        }
         let senderId = EnginePeer.Id(namespace: Namespaces.Peer.CloudUser, id: ._internalFromInt64Value(appearanceId))
         var collectibles: [String: (command: CreatorGiftCommand, messages: [(EngineMessage.Id, String?)])] = [:]
         var regularMessages: [(id: EngineMessage.Id, query: String, caption: String?)] = []
@@ -74,7 +94,7 @@ final class CreatorChatGiftResolver {
         var captionEntities: [EngineMessage.Id: [MessageTextEntity]] = [:]
         for entry in view.entries {
             let message = entry.message
-            guard message.flags.contains(.Incoming), message.author?.id == chatId,
+            guard message.flags.contains(.Incoming), message.author?.id == sourceAuthorId,
                   message.forwardInfo == nil, message.media.isEmpty,
                   let command = CreatorChatCommand.parse(message.text) else {
                 continue
@@ -142,7 +162,7 @@ final class CreatorChatGiftResolver {
                     key: creatorGiftKey(id), chatId: id.peerId.id._internalGetInt64Value(), namespace: id.namespace,
                     messageId: id.id, date: date, senderName: sender.compactDisplayTitle, caption: caption,
                     captionEntities: captionEntities[id].flatMap { try? encoder.encode($0) },
-                    giftData: data, isBear: isBear
+                    giftData: data, isBear: isBear, chatPeerNamespace: id.peerId.namespace == Namespaces.Peer.CloudUser ? nil : id.peerId.namespace._internalGetInt32Value()
                 ))
             }
             for (id, amount) in stars {
@@ -218,7 +238,7 @@ final class CreatorChatGiftResolver {
                 save(gift, id: id, caption: caption, isBear: false)
             }
             CreatorGiftLedger.saveProfileGifts(profileGifts, accountId: accountId)
-            return CreatorChatGiftState(gifts: gifts, sender: sender)
+            return CreatorChatGiftState(gifts: gifts, sender: sender, sourceAuthorId: sourceAuthorId)
         }
     }
 

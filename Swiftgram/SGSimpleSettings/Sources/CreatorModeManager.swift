@@ -64,6 +64,8 @@ public final class CreatorModeManager {
         var settings = loadSettings(accountId: accountId)
         settings.enabled = true
         settings.targetChatPeerId = targetChatPeerId
+        settings.targetChatPeerNamespace = nil
+        settings.groupSenderPeerId = nil
         settings.appearanceProfilePeerId = appearanceProfilePeerId
         settings.focusModeEnabled = focusModeEnabled
         try saveSettings(settings)
@@ -91,7 +93,7 @@ public final class CreatorModeManager {
     /// Get the appearance profile peer ID for a given chat, if Creator Mode is active
     public func getAppearanceProfile(accountId: Int64, chatPeerId: Int64) -> Int64? {
         let settings = loadSettings(accountId: accountId)
-        guard settings.isActive, settings.targetChatPeerId == chatPeerId else {
+        guard settings.isActive, settings.matchesTarget(id: chatPeerId, namespace: 0) else {
             return nil
         }
         return settings.appearanceProfilePeerId

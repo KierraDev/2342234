@@ -1962,8 +1962,9 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
 
         typealias HistoryUpdate = (ChatHistoryViewUpdate, Int, ChatHistoryLocationInput?, ClosedRange<Int32>?, Set<MessageId>)
         let historyWithCreatorGifts: Signal<(HistoryUpdate, CreatorChatGiftState), NoError>
-        if case .default = source, case let .peer(chatId) = chatLocation,
-           chatId.namespace == Namespaces.Peer.CloudUser, chatId != context.account.peerId,
+        if case .default = source, let chatId = chatLocation.peerId,
+           [Namespaces.Peer.CloudUser, Namespaces.Peer.CloudGroup, Namespaces.Peer.CloudChannel].contains(chatId.namespace),
+           chatId != context.account.peerId,
            mode == .bubbles, tag == nil, subject == nil {
             let resolver = CreatorChatGiftResolver(context: context)
             historyWithCreatorGifts = combineLatest(historyViewUpdate, CreatorModeManager.shared.observeSettings(accountId: context.account.peerId.id._internalGetInt64Value()))

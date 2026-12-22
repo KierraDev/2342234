@@ -366,7 +366,7 @@ final class CreatorAudioSceneController: UITableViewController, UIDocumentPicker
     @objc private func play() {
         guard let audio = self.audio, let directory = self.directory, !self.busy else { return }
         let settings = CreatorModeManager.shared.loadSettings(accountId: self.accountId)
-        guard settings.isActive, let target = settings.targetChatPeerId else {
+        guard settings.isActive, !settings.usesGroupTarget, let target = settings.targetChatPeerId else {
             self.alert(self.tr("Выбери чат и профиль в Creator Mode.", "Choose a chat and an appearance profile in Creator Mode."))
             return
         }

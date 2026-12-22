@@ -67,7 +67,7 @@ final class CreatorAudioPlayback {
 
     private func tick() {
         let settings = CreatorModeManager.shared.loadSettings(accountId: self.accountId)
-        guard settings.isActive, settings.targetChatPeerId == self.peer.id.id._internalGetInt64Value(),
+        guard settings.isActive, settings.matchesTarget(id: self.peer.id.id._internalGetInt64Value(), namespace: self.peer.id.namespace._internalGetInt32Value()),
               self.player.isPlaying else {
             Self.stop(accountId: self.accountId)
             return

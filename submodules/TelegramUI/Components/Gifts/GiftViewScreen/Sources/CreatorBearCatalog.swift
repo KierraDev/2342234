@@ -276,7 +276,7 @@ public struct CreatorProfileGift {
 
     private static func messageId(_ record: CreatorGiftLedger.ProfileGift) -> EngineMessage.Id {
         return EngineMessage.Id(
-            peerId: EnginePeer.Id(namespace: Namespaces.Peer.CloudUser, id: ._internalFromInt64Value(record.chatId)),
+            peerId: EnginePeer.Id(namespace: ._internalFromInt32Value(record.chatPeerNamespace ?? 0), id: ._internalFromInt64Value(record.chatId)),
             namespace: record.namespace,
             id: record.messageId
         )

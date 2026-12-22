@@ -11,6 +11,16 @@ public struct CreatorSceneSettings: Codable, Equatable {
 
     /// The chat with the real sender (A) that will be visually replaced
     public var targetChatPeerId: Int64?
+    public var targetChatPeerNamespace: Int32?
+    public var groupSenderPeerId: Int64?
+
+    public var usesGroupTarget: Bool {
+        return (self.targetChatPeerNamespace ?? 0) != 0
+    }
+
+    public func matchesTarget(id: Int64, namespace: Int32) -> Bool {
+        return self.targetChatPeerId == id && (self.targetChatPeerNamespace ?? 0) == namespace
+    }
 
     /// The profile (C) whose appearance will be shown instead of A
     public var appearanceProfilePeerId: Int64?
@@ -34,7 +44,7 @@ public struct CreatorSceneSettings: Codable, Equatable {
 
     /// Whether Creator Mode is active and properly configured
     public var isActive: Bool {
-        return enabled && targetChatPeerId != nil && appearanceProfilePeerId != nil
+        return enabled && targetChatPeerId != nil && appearanceProfilePeerId != nil && (!usesGroupTarget || groupSenderPeerId != nil)
     }
 }
 

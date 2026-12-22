@@ -5,6 +5,7 @@ public struct CreatorGiftLedger: Codable, Equatable {
     public struct ProfileGift: Codable, Equatable {
         public let key: String
         public let chatId: Int64
+        public let chatPeerNamespace: Int32?
         public let namespace: Int32
         public let messageId: Int32
         public let date: Int32
@@ -14,9 +15,10 @@ public struct CreatorGiftLedger: Codable, Equatable {
         public let giftData: Data
         public let isBear: Bool
 
-        public init(key: String, chatId: Int64, namespace: Int32, messageId: Int32, date: Int32, senderName: String, caption: String?, captionEntities: Data? = nil, giftData: Data, isBear: Bool) {
+        public init(key: String, chatId: Int64, namespace: Int32, messageId: Int32, date: Int32, senderName: String, caption: String?, captionEntities: Data? = nil, giftData: Data, isBear: Bool, chatPeerNamespace: Int32? = nil) {
             self.key = key
             self.chatId = chatId
+            self.chatPeerNamespace = chatPeerNamespace
             self.namespace = namespace
             self.messageId = messageId
             self.date = date

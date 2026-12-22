@@ -2278,7 +2278,7 @@ public final class ChatListNode: ListViewImpl {
         if case .chatList = mode, case .chatList = location, !isSideList {
             creatorAppearance = CreatorModeManager.shared.observeSettings(accountId: accountPeerId.id._internalGetInt64Value())
             |> mapToSignal { settings -> Signal<CreatorAppearance?, NoError> in
-                guard settings.isActive, let senderId = settings.targetChatPeerId, let profileId = settings.appearanceProfilePeerId else {
+                guard settings.isActive, !settings.usesGroupTarget, let senderId = settings.targetChatPeerId, let profileId = settings.appearanceProfilePeerId else {
                     return .single(nil)
                 }
                 let id = EnginePeer.Id(namespace: Namespaces.Peer.CloudUser, id: ._internalFromInt64Value(profileId))

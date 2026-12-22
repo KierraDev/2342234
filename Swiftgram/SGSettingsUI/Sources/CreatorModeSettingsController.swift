@@ -26,6 +26,7 @@ private enum CreatorModeToggle: Hashable {
 
 private enum CreatorModeLink: Hashable {
     case targetChat
+    case groupSender
     case appearanceProfile
     case addStars
     case starsBalance
@@ -90,27 +91,47 @@ public func creatorModeSettingsController(context: AccountContext) -> ViewContro
             return
         }
         let isTargetChat = link == .targetChat
+        let isGroupSender = link == .groupSender
         let language = context.sharedContext.currentPresentationData.with { $0.strings.baseLanguageCode }
-        var filter: ChatListNodePeersFilter = [.onlyPrivateChats, .excludeSecretChats, .excludeBots, .doNotSearchMessages]
+        var filter: ChatListNodePeersFilter = [.excludeSecretChats, .excludeBots, .doNotSearchMessages]
         if isTargetChat {
-            filter.insert(.excludeSavedMessages)
+            filter.formUnion([.excludeSavedMessages, .excludeChannels])
+        } else {
+            filter.insert(.onlyPrivateChats)
         }
+        let selectorTitle = isGroupSender
+            ? (language.hasPrefix("ru") ? "Выбрать отправителя в группе" : "Choose the group sender")
+            : i18n(isTargetChat ? "CreatorMode.SelectGiftChat" : "CreatorMode.SelectProfile", language)
         let selector = context.sharedContext.makePeerSelectionController(PeerSelectionControllerParams(
             context: context,
             filter: filter,
             hasContactSelector: !isTargetChat,
             hasGlobalSearch: !isTargetChat,
-            title: i18n(isTargetChat ? "CreatorMode.SelectGiftChat" : "CreatorMode.SelectProfile", language)
+            title: selectorTitle
         ))
         selector.peerSelected = { [weak selector] peer, _ in
-            guard case let .user(user) = peer, user.botInfo == nil,
-                  !isTargetChat || peer.id != context.account.peerId else {
+            switch peer {
+            case let .user(user):
+                guard user.botInfo == nil, (!isTargetChat && !isGroupSender) || peer.id != context.account.peerId else { return }
+            case .legacyGroup:
+                guard isTargetChat else { return }
+            case let .channel(channel):
+                guard isTargetChat, case .group = channel.info else { return }
+            default:
                 return
             }
             let peerId = peer.id.id._internalGetInt64Value()
             if updateSettings({ updated in
                 if isTargetChat {
+                    let namespace = peer.id.namespace._internalGetInt32Value()
+                    if !updated.matchesTarget(id: peerId, namespace: namespace) {
+                        updated.groupSenderPeerId = nil
+                    }
                     updated.targetChatPeerId = peerId
+                    updated.targetChatPeerNamespace = namespace
+                } else if isGroupSender {
+                    guard updated.usesGroupTarget else { return }
+                    updated.groupSenderPeerId = peerId
                 } else {
                     updated.appearanceProfilePeerId = peerId
                 }
@@ -121,21 +142,22 @@ public func creatorModeSettingsController(context: AccountContext) -> ViewContro
         pushController?(selector)
     })
 
-    func observePeer(_ id: Int64?) -> Signal<EnginePeer?, NoError> {
-        guard let id else {
+    func observePeer(_ id: Int64?, namespace: Int32 = 0) -> Signal<EnginePeer?, NoError> {
+        guard let id, (0 ... 2).contains(namespace) else {
             return .single(nil)
         }
-        let peerId = EnginePeer.Id(namespace: Namespaces.Peer.CloudUser, id: ._internalFromInt64Value(id))
+        let peerId = EnginePeer.Id(namespace: ._internalFromInt32Value(namespace), id: ._internalFromInt64Value(id))
         return context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.Peer(id: peerId))
     }
     let configuration = settings.get()
     |> mapToSignal { settings in
-        combineLatest(observePeer(settings.targetChatPeerId), observePeer(settings.appearanceProfilePeerId))
-        |> map { chat, profile in (settings, chat, profile) }
+        combineLatest(observePeer(settings.targetChatPeerId, namespace: settings.targetChatPeerNamespace ?? 0),
+                      observePeer(settings.appearanceProfilePeerId), observePeer(settings.groupSenderPeerId))
+        |> map { chat, profile, groupSender in (settings, chat, profile, groupSender) }
     }
     let signal = combineLatest(configuration, context.sharedContext.presentationData, CreatorGiftLedger.observe(accountId: accountId))
     |> map { configuration, presentationData, ledger -> (ItemListControllerState, (ItemListNodeState, Any)) in
-        let (settings, chat, profile) = configuration
+        let (settings, chat, profile, groupSender) = configuration
         let listPresentationData = ItemListPresentationData(presentationData)
         let language = presentationData.strings.baseLanguageCode
         let title = i18n("CreatorMode.Title", language)
@@ -147,27 +169,37 @@ public func creatorModeSettingsController(context: AccountContext) -> ViewContro
         if settings.enabled {
             let chatName = chat?.displayTitle(strings: presentationData.strings, displayOrder: presentationData.nameDisplayOrder)
             let profileName = profile?.displayTitle(strings: presentationData.strings, displayOrder: presentationData.nameDisplayOrder)
-            let senderLabel = i18n("CreatorMode.Sender", language)
+            let senderLabel = language.hasPrefix("ru") ? "Чат для съёмки" : "Filming chat"
             let profileLabel = i18n("CreatorMode.Profile", language)
             entries.append(.disclosure(id: 4, section: .focus, link: .targetChat, text: chatName.map { "\(senderLabel) · \($0)" } ?? senderLabel))
             entries.append(.notice(id: 5, section: .focus, text: i18n("CreatorMode.SenderHelp", language)))
-            entries.append(.disclosure(id: 6, section: .configuration, link: .appearanceProfile, text: profileName.map { "\(profileLabel) · \($0)" } ?? profileLabel))
-            entries.append(.notice(id: 7, section: .configuration, text: i18n("CreatorMode.ProfileHelp", language)))
+            if settings.usesGroupTarget {
+                let name = groupSender?.displayTitle(strings: presentationData.strings, displayOrder: presentationData.nameDisplayOrder)
+                let label = language.hasPrefix("ru") ? "Отправитель в группе" : "Group sender"
+                entries.append(.disclosure(id: 6, section: .configuration, link: .groupSender, text: name.map { "\(label) · \($0)" } ?? label))
+            }
+            entries.append(.disclosure(id: 7, section: .configuration, link: .appearanceProfile, text: profileName.map { "\(profileLabel) · \($0)" } ?? profileLabel))
+            let profileHelp = settings.usesGroupTarget
+                ? (language.hasPrefix("ru") ? "Подмена применяется к сообщениям выбранного участника в этой группе." : "The appearance applies to the selected member’s messages in this group.")
+                : i18n("CreatorMode.ProfileHelp", language)
+            entries.append(.notice(id: 8, section: .configuration, text: profileHelp))
         }
-        entries.append(.header(id: 8, section: .commands, text: i18n("CreatorMode.Commands", language), badge: nil))
-        entries.append(.notice(id: 9, section: .commands, text: i18n("CreatorMode.CommandExamples", language)))
-        entries.append(.disclosure(id: 14, section: .commands, link: .customGifts, text: language.hasPrefix("ru") ? "Свои подарки" : "Custom gifts"))
+        entries.append(.header(id: 9, section: .commands, text: i18n("CreatorMode.Commands", language), badge: nil))
+        entries.append(.notice(id: 10, section: .commands, text: i18n("CreatorMode.CommandExamples", language)))
+        entries.append(.disclosure(id: 11, section: .commands, link: .customGifts, text: language.hasPrefix("ru") ? "Свои подарки" : "Custom gifts"))
         if settings.enabled {
             let balanceTitle = "\(i18n("CreatorMode.StarsBalance", language)) · \(ledger.balance) ⭐"
             if context.starsContext != nil {
-                entries.append(.disclosure(id: 10, section: .stars, link: .starsBalance, text: balanceTitle))
+                entries.append(.disclosure(id: 12, section: .stars, link: .starsBalance, text: balanceTitle))
             } else {
-                entries.append(.header(id: 10, section: .stars, text: balanceTitle, badge: nil))
+                entries.append(.header(id: 12, section: .stars, text: balanceTitle, badge: nil))
             }
-            entries.append(.disclosure(id: 11, section: .stars, link: .addStars, text: i18n("CreatorMode.AddStars", language)))
+            entries.append(.disclosure(id: 13, section: .stars, link: .addStars, text: i18n("CreatorMode.AddStars", language)))
             let russian = language.hasPrefix("ru")
-            entries.append(.disclosure(id: 12, section: .audio, link: .audioScene, text: russian ? "Подарки под трек" : "Gifts to music"))
-            entries.append(.disclosure(id: 13, section: .audio, link: .stopAudioScene, text: russian ? "Остановить сценарий" : "Stop audio scene"))
+            if !settings.usesGroupTarget {
+                entries.append(.disclosure(id: 14, section: .audio, link: .audioScene, text: russian ? "Подарки под трек" : "Gifts to music"))
+            }
+            entries.append(.disclosure(id: 15, section: .audio, link: .stopAudioScene, text: russian ? "Остановить сценарий" : "Stop audio scene"))
         }
 
         let controllerState = ItemListControllerState(

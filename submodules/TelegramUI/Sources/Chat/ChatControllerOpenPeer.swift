@@ -140,6 +140,15 @@ extension ChatControllerImpl {
                 return
             }
 
+            if let peer, let chatId = self.chatLocation.peerId {
+                switch navigation {
+                case .info, .default:
+                    if self.openCreatorGroupParticipantProfile(peer, chatId: chatId) { return }
+                default:
+                    break
+                }
+            }
+
             if case let .peer(currentPeerId) = self.chatLocation, peer?.id == currentPeerId {
                 switch navigation {
                     case let .info(params):

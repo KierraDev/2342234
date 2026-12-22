@@ -1,6 +1,7 @@
 import AccountContext
 import ChatTitleView
 import LocalizedPeerData
+import PeerInfoScreen
 import SGSimpleSettings
 import SwiftSignalKit
 import TelegramCore
@@ -26,6 +27,38 @@ func creatorDisplayPeer(_ appearance: EnginePeer, retaining realPeer: EnginePeer
 }
 
 extension ChatControllerImpl {
+    func openCreatorGroupParticipantProfile(_ peer: EnginePeer, chatId: EnginePeer.Id) -> Bool {
+        guard chatId.namespace == Namespaces.Peer.CloudGroup || chatId.namespace == Namespaces.Peer.CloudChannel,
+              peer.id.namespace == Namespaces.Peer.CloudUser, !self.presentationInterfaceState.isNotAccessible else { return false }
+        let context = self.context
+        let accountId = context.account.peerId.id._internalGetInt64Value()
+        let settings = CreatorModeManager.shared.loadSettings(accountId: accountId)
+        guard settings.isActive, settings.usesGroupTarget,
+              settings.matchesTarget(id: chatId.id._internalGetInt64Value(), namespace: chatId.namespace._internalGetInt32Value()),
+              settings.groupSenderPeerId == peer.id.id._internalGetInt64Value(),
+              let appearanceId = settings.appearanceProfilePeerId else { return false }
+
+        let id = EnginePeer.Id(namespace: Namespaces.Peer.CloudUser, id: ._internalFromInt64Value(appearanceId))
+        let _ = context.engine.peers.fetchAndUpdateCachedPeerData(peerId: id).startStandalone()
+        self.navigationActionDisposable.set((context.engine.data.get(
+            TelegramEngine.EngineData.Item.Peer.Peer(id: id),
+            TelegramEngine.EngineData.Item.Peer.CachedData(id: id)
+        )
+        |> deliverOnMainQueue).startStrict(next: { [weak self] appearance, data in
+            guard let self, self.chatLocation.peerId == chatId,
+                  CreatorModeManager.shared.loadSettings(accountId: accountId) == settings,
+                  let appearance, case .user = appearance, !appearance.isDeleted else { return }
+            let controller = PeerInfoScreenImpl(
+                context: context, updatedPresentationData: self.updatedPresentationData, peerId: peer.id,
+                avatarInitiallyExpanded: false, isOpenedFromChat: true, reactionSourceMessageId: nil,
+                callMessages: [], creatorDisplayPeer: creatorDisplayPeer(appearance), creatorBio: (data as? CachedUserData)?.about
+            )
+            controller.navigationPresentation = .modalInLargeLayout
+            self.effectiveNavigationController?.pushViewController(controller)
+        }))
+        return true
+    }
+
     func observeCreatorAppearance(in location: ChatLocation) {
         self.creatorChatAppearanceDisposable.set(nil)
         self.creatorChatAppearance = nil
@@ -37,7 +70,7 @@ extension ChatControllerImpl {
         let context = self.context
         self.creatorChatAppearanceDisposable.set((CreatorModeManager.shared.observeSettings(accountId: context.account.peerId.id._internalGetInt64Value())
         |> map { settings -> EnginePeer.Id? in
-            guard settings.isActive, settings.targetChatPeerId == chatId.id._internalGetInt64Value(),
+            guard settings.isActive, settings.matchesTarget(id: chatId.id._internalGetInt64Value(), namespace: chatId.namespace._internalGetInt32Value()),
                   let id = settings.appearanceProfilePeerId else {
                 return nil
             }
