@@ -21,6 +21,8 @@ swift_library(
         "//Swiftgram/SGSimpleSettings:SGSimpleSettings",
         "//submodules/GZip",
         "//submodules/LottieBinding",
+        "//submodules/ComponentFlow",
+        "//submodules/TelegramUI/Components/LottieComponent",
         "//Swiftgram/SGStrings:SGStrings",
 #        "//Swiftgram/SGAPI:SGAPI",
         "//Swiftgram/SGAPIToken:SGAPIToken",

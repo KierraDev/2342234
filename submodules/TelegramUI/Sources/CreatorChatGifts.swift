@@ -192,13 +192,12 @@ final class CreatorChatGiftResolver {
                     }
                 }
             }
-            var customByAlias: [String: StarGift.Gift] = [:]
+            var customByAlias: [String: StarGift] = [:]
             for (id, alias, caption) in customMessages {
-                let gift: StarGift.Gift
+                let gift: StarGift
                 if let data = ledger.profileGift(for: creatorGiftKey(id))?.giftData,
-                   case let .generic(saved)? = try? decoder.decode(StarGift.self, from: data),
-                   CreatorCustomGiftLibrary.isCustomId(saved.id),
-                   saved.file.fileName == "creator_custom_\(saved.id)_\(alias).tgs" {
+                   let saved = try? decoder.decode(StarGift.self, from: data),
+                   CreatorBearCatalog.customGift(saved, matches: alias) {
                     CreatorBearCatalog.restoreCustomAnimation(context: self.context, gift: saved)
                     gift = saved
                 } else if let cached = customByAlias[alias] {
@@ -210,8 +209,13 @@ final class CreatorChatGiftResolver {
                 } else {
                     continue
                 }
-                gifts[id] = creatorRegularGiftAction(gift, caption: caption, entities: captionEntities[id], senderId: senderId, canUpgrade: false)
-                save(.generic(gift), id: id, caption: caption, isBear: false)
+                switch gift {
+                case let .generic(gift):
+                    gifts[id] = creatorRegularGiftAction(gift, caption: caption, entities: captionEntities[id], senderId: senderId, canUpgrade: false)
+                case let .unique(gift):
+                    gifts[id] = creatorUniqueGiftAction(gift, caption: caption, entities: captionEntities[id], senderId: senderId)
+                }
+                save(gift, id: id, caption: caption, isBear: false)
             }
             CreatorGiftLedger.saveProfileGifts(profileGifts, accountId: accountId)
             return CreatorChatGiftState(gifts: gifts, sender: sender)

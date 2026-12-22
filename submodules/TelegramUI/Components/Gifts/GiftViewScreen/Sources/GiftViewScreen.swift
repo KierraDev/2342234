@@ -3365,7 +3365,9 @@ private final class GiftViewSheetContent: CombinedComponent {
             }
 
             let giftMessageNameHidden: Bool
-            if case .message = subject {
+            if uniqueGift?.slug.hasPrefix("creator-preview-custom-") == true {
+                giftMessageNameHidden = true
+            } else if case .message = subject {
                 giftMessageNameHidden = false
             } else {
                 giftMessageNameHidden = nameHidden
@@ -5250,7 +5252,7 @@ private final class GiftViewSheetContent: CombinedComponent {
                                     )
                                 )
                             )
-                            if let rarity, let tag {
+                            if let rarity, let tag, !uniqueGift.slug.hasPrefix("creator-preview-custom-") {
                                 let badgeString: String
                                 var badgeColor: UIColor = theme.list.itemAccentColor
                                 switch rarity {
@@ -5348,17 +5350,19 @@ private final class GiftViewSheetContent: CombinedComponent {
                         }
                     }
                     
-                    let referenceAvailability = state.creatorReferenceGift?.availability
-                    let availability = referenceAvailability.flatMap { $0.total > 0 ? $0 : nil } ?? uniqueGift.availability
-                    let issuedString = presentationStringsFormattedNumber(availability.issued, environment.dateTimeFormat.groupingSeparator)
-                    let totalString = presentationStringsFormattedNumber(availability.total, environment.dateTimeFormat.groupingSeparator)
-                    tableItems.insert(.init(
-                        id: "availability",
-                        title: strings.Gift_Unique_Availability,
-                        component: AnyComponent(
-                            MultilineTextComponent(text: .plain(NSAttributedString(string: strings.Gift_Unique_Issued("\(issuedString)/\(totalString)").string, font: tableFont, textColor: tableTextColor)))
-                        )
-                    ), at: hasOriginalInfo ? tableItems.count - 1 : tableItems.count)
+                    if !uniqueGift.slug.hasPrefix("creator-preview-custom-") {
+                        let referenceAvailability = state.creatorReferenceGift?.availability
+                        let availability = referenceAvailability.flatMap { $0.total > 0 ? $0 : nil } ?? uniqueGift.availability
+                        let issuedString = presentationStringsFormattedNumber(availability.issued, environment.dateTimeFormat.groupingSeparator)
+                        let totalString = presentationStringsFormattedNumber(availability.total, environment.dateTimeFormat.groupingSeparator)
+                        tableItems.insert(.init(
+                            id: "availability",
+                            title: strings.Gift_Unique_Availability,
+                            component: AnyComponent(
+                                MultilineTextComponent(text: .plain(NSAttributedString(string: strings.Gift_Unique_Issued("\(issuedString)/\(totalString)").string, font: tableFont, textColor: tableTextColor)))
+                            )
+                        ), at: hasOriginalInfo ? tableItems.count - 1 : tableItems.count)
+                    }
                     
                     if creatorReferenceSlug != nil, !isDismantled {
                         let estimate: String

@@ -57,7 +57,8 @@ final class CreatorCustomGiftController: UITableViewController, UIDocumentPicker
         let gift = self.gifts[indexPath.row]
         let cell = UITableViewCell(style: .subtitle, reuseIdentifier: nil)
         cell.textLabel?.text = gift.title
-        cell.detailTextLabel?.text = "gift custom \(gift.alias)"
+        let command = "gift custom \(gift.alias)"
+        cell.detailTextLabel?.text = gift.appearance.map { "\(command)  ?  #\($0.number)" } ?? command
         cell.accessoryType = .disclosureIndicator
         return cell
     }
@@ -129,45 +130,23 @@ final class CreatorCustomGiftController: UITableViewController, UIDocumentPicker
     }
 
     private func edit(id: Int64?, title: String, alias: String, animation: Data?) {
-        let form = UIAlertController(title: self.tr("Команда подарка", "Gift command"), message: self.tr("Например, для winterbear команда будет gift custom winterbear.", "For winterbear, the command is gift custom winterbear."), preferredStyle: .alert)
-        form.addTextField { field in
-            field.placeholder = self.tr("Название подарка", "Gift name")
-            field.text = title
+        let entry = self.gifts.first { $0.id == id }
+        let data = animation ?? id.flatMap { CreatorCustomGiftLibrary.asset(accountId: self.accountId, id: $0) }
+        guard let data else {
+            self.alert(self.tr("?? ??????? ??????? ????????.", "Could not open the animation."))
+            return
         }
-        form.addTextField { field in
-            field.placeholder = "winterbear"
-            field.text = alias
-            field.autocapitalizationType = .none
-            field.autocorrectionType = .no
-            field.keyboardType = .asciiCapable
-        }
-        form.addAction(UIAlertAction(title: self.tr("Отмена", "Cancel"), style: .cancel))
-        form.addAction(UIAlertAction(title: self.tr("Сохранить", "Save"), style: .default) { [weak self, weak form] _ in
-            guard let self, let fields = form?.textFields else { return }
-            let title = fields[0].text ?? ""
-            let alias = fields[1].text ?? ""
-            do {
-                try CreatorCustomGiftLibrary.save(accountId: self.accountId, id: id, alias: alias, title: title, animation: animation)
-                self.refresh()
-            } catch {
-                let message: String
-                switch error {
-                case CreatorCustomGiftLibrary.SaveError.duplicateCommand:
-                    message = self.tr("Эта команда уже занята.", "That command is already in use.")
-                case CreatorCustomGiftLibrary.SaveError.invalidName:
-                    message = self.tr("Укажи название до 64 символов и команду до 32. Начни команду с латинской буквы. Можно использовать цифры, дефис и подчёркивание.", "Use a name up to 64 characters and a command up to 32. Start with a Latin letter. Digits, hyphens and underscores are allowed.")
-                default:
-                    message = self.tr("Не удалось сохранить подарок.", "Could not save the gift.")
-                }
-                self.alert(message) { [weak self] in self?.edit(id: id, title: title, alias: alias, animation: animation) }
-            }
-        })
-        self.present(form, animated: true)
+        let editor = CreatorCustomGiftEditor(
+            accountId: self.accountId, russian: self.russian, entry: entry, initialName: title,
+            initialAlias: alias, animation: data, isImport: animation != nil,
+            saved: { [weak self] in self?.refresh() }
+        )
+        self.navigationController?.pushViewController(editor, animated: true)
     }
 
-    private func alert(_ message: String, completion: (() -> Void)? = nil) {
+    private func alert(_ message: String) {
         let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "OK", style: .default) { _ in completion?() })
+        alert.addAction(UIAlertAction(title: "OK", style: .default))
         self.present(alert, animated: true)
     }
 }

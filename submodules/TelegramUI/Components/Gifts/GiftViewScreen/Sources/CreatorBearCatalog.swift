@@ -164,25 +164,68 @@ public struct CreatorBearCatalog {
         return Self.file(context: context, named: name, id: id, data: data)
     }
 
-    public static func customGift(context: AccountContext, entry: CreatorCustomGiftLibrary.Gift) -> StarGift.Gift? {
+    public static func customGift(context: AccountContext, entry: CreatorCustomGiftLibrary.Gift) -> StarGift? {
         let accountId = context.account.peerId.id._internalGetInt64Value()
         guard let data = CreatorCustomGiftLibrary.asset(accountId: accountId, id: entry.id) else { return nil }
         let file = Self.file(context: context, named: entry.assetName, id: entry.id, data: data)
-        return StarGift.Gift(
+        if let appearance = entry.appearance {
+            let colors = appearance.colors
+            let backdropName = appearance.customColor == nil ? appearance.palette.rawValue.capitalized : "Custom"
+            var attributes: [StarGift.UniqueGift.Attribute] = [
+                .model(name: appearance.modelName, file: file, rarity: .permille(1000), crafted: false),
+                .backdrop(name: backdropName, id: -100, innerColor: colors.inner, outerColor: colors.outer,
+                          patternColor: colors.pattern, textColor: colors.text, rarity: .permille(1000))
+            ]
+            if let pattern = appearance.pattern {
+                guard let symbol = Self.file(context: context, named: pattern.assetName, id: pattern.mediaId) else { return nil }
+                attributes.append(.pattern(name: pattern.rawValue.capitalized, file: symbol, rarity: .permille(1000)))
+            }
+            return .unique(StarGift.UniqueGift(
+                id: entry.id, giftId: entry.id, title: entry.title, number: appearance.number,
+                slug: "creator-preview-custom-\(entry.id.magnitude)", owner: nil, attributes: attributes,
+                availability: .init(issued: 0, total: 0), giftAddress: nil, resellAmounts: nil, resellForTonOnly: false,
+                releasedBy: nil, valueAmount: nil, valueCurrency: nil, valueUsdAmount: nil, flags: [],
+                themePeerId: nil, peerColor: nil, hostPeerId: nil, minOfferStars: nil, craftChancePermille: nil
+            ))
+        }
+        return .generic(StarGift.Gift(
             id: entry.id, title: entry.title, file: file, price: 0, convertStars: 0,
             availability: nil, soldOut: nil, flags: [], upgradeStars: nil, releasedBy: nil,
             perUserLimit: nil, lockedUntilDate: nil, auctionSlug: nil, auctionGiftsPerRound: nil,
             auctionStartDate: nil, upgradeVariantsCount: nil, background: nil
-        )
+        ))
     }
 
-    public static func restoreCustomAnimation(context: AccountContext, gift: StarGift.Gift) {
-        guard CreatorCustomGiftLibrary.isCustomId(gift.id) else { return }
-        let resourceId = EngineMediaResource.Id(gift.file.resource.id)
+    public static func restoreCustomAnimation(context: AccountContext, gift: StarGift) {
+        guard let file = Self.customModelFile(gift) else { return }
+        if case let .unique(gift) = gift {
+            for case let .pattern(_, symbol, _) in gift.attributes {
+                if let pattern = CreatorCustomGiftLibrary.Pattern.allCases.first(where: { $0.mediaId == symbol.fileId.id }) {
+                    _ = Self.file(context: context, named: pattern.assetName, id: pattern.mediaId)
+                }
+            }
+        }
+        let resourceId = EngineMediaResource.Id(file.resource.id)
         let resources = context.engine.resources
         guard resources.completedResourcePath(id: resourceId) == nil,
-              let data = CreatorCustomGiftLibrary.asset(accountId: context.account.peerId.id._internalGetInt64Value(), id: gift.id) else { return }
+              let data = CreatorCustomGiftLibrary.asset(accountId: context.account.peerId.id._internalGetInt64Value(), id: file.fileId.id) else { return }
         resources.storeResourceData(id: resourceId, data: data, synchronous: true)
+    }
+
+    public static func customGift(_ gift: StarGift, matches alias: String) -> Bool {
+        guard let file = Self.customModelFile(gift) else { return false }
+        return file.fileName == "creator_custom_\(file.fileId.id)_\(alias).tgs"
+    }
+
+    private static func customModelFile(_ gift: StarGift) -> TelegramMediaFile? {
+        switch gift {
+        case let .generic(gift):
+            return CreatorCustomGiftLibrary.isCustomId(gift.id) ? gift.file : nil
+        case let .unique(gift):
+            guard CreatorCustomGiftLibrary.isCustomId(gift.giftId) else { return nil }
+            for case let .model(_, file, _, _) in gift.attributes { return file }
+            return nil
+        }
     }
 
     private static func file(context: AccountContext, named name: String, id: Int64, data: Data) -> TelegramMediaFile {
@@ -260,9 +303,9 @@ public struct CreatorProfileGift {
                     let variant = ledger.bearVariant(for: record.key) ?? Int(id.id.magnitude)
                     gift = .unique(catalog.gift(bear, id: id, variant: variant, crafted: ledger.isCraftedBear(record.key)))
                 }
+                CreatorBearCatalog.restoreCustomAnimation(context: context, gift: gift)
                 let canUpgrade: Bool
                 if case let .generic(base) = gift {
-                    CreatorBearCatalog.restoreCustomAnimation(context: context, gift: base)
                     canUpgrade = CreatorLocalUpgrade.kind(for: base.id) != nil
                 } else {
                     canUpgrade = false
@@ -288,6 +331,9 @@ public struct CreatorProfileGift {
     public func makeScreen(context: AccountContext) -> GiftViewScreen? {
         switch self.product.gift {
         case let .unique(gift):
+            if CreatorCustomGiftLibrary.isCustomId(gift.giftId) {
+                return GiftViewScreen(context: context, subject: .profileGift(context.account.peerId, self.product))
+            }
             let reference = gift.slug.hasPrefix("creator-preview-bear-") ? CreatorBearCatalog.referenceSlug : nil
             return GiftViewScreen(context: context, subject: .uniqueGift(gift, nil), creatorReferenceSlug: reference)
         case .generic:
