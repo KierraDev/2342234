@@ -15,9 +15,10 @@ struct CreatorChatGiftState {
     let gifts: [EngineMessage.Id: TelegramMediaActionType]
     let sender: EnginePeer?
     let sourceAuthorId: EnginePeer.Id?
+    let outgoingCustomGifts: Set<EngineMessage.Id>
 
     static var empty: CreatorChatGiftState {
-        return CreatorChatGiftState(gifts: [:], sender: nil, sourceAuthorId: nil)
+        return CreatorChatGiftState(gifts: [:], sender: nil, sourceAuthorId: nil, outgoingCustomGifts: [])
     }
 
     func render(_ entry: ChatHistoryEntry) -> ChatHistoryEntry {
@@ -29,6 +30,13 @@ struct CreatorChatGiftState {
                 }
                 return message
             }, presentationData)
+        }
+        if case let .MessageEntry(message, presentationData, isRead, location, selection, attributes) = entry,
+           self.outgoingCustomGifts.contains(message.id), let gift = self.gifts[message.id] {
+            var displayAttributes = attributes
+            displayAttributes.isCreatorGiftPreview = true
+            let displayMessage = message.withUpdatedMedia([TelegramMediaAction(action: gift)]).withUpdatedText("")
+            return .MessageEntry(displayMessage, presentationData, isRead, location, selection, displayAttributes)
         }
         guard case let .MessageEntry(message, presentationData, isRead, location, selection, attributes) = entry,
               let sender = self.sender, message.flags.contains(.Incoming),
@@ -88,16 +96,24 @@ final class CreatorChatGiftResolver {
         let senderId = EnginePeer.Id(namespace: Namespaces.Peer.CloudUser, id: ._internalFromInt64Value(appearanceId))
         var collectibles: [String: (command: CreatorGiftCommand, messages: [(EngineMessage.Id, String?)])] = [:]
         var regularMessages: [(id: EngineMessage.Id, query: String, caption: String?)] = []
-        var customMessages: [(id: EngineMessage.Id, alias: String, caption: String?)] = []
+        var customMessages: [(id: EngineMessage.Id, alias: String, caption: String?, outgoing: Bool)] = []
         var stars: [EngineMessage.Id: Int64] = [:]
         var dates: [EngineMessage.Id: Int32] = [:]
         var captionEntities: [EngineMessage.Id: [MessageTextEntity]] = [:]
         for entry in view.entries {
             let message = entry.message
-            guard message.flags.contains(.Incoming), message.author?.id == sourceAuthorId,
-                  message.forwardInfo == nil, message.media.isEmpty,
+            let incoming = message.flags.contains(.Incoming)
+            let outgoing = !incoming && message.author?.id == self.context.account.peerId
+            guard (incoming && message.author?.id == sourceAuthorId) || outgoing,
+                  message.forwardInfo == nil, message.media.allSatisfy({ $0 is TelegramMediaWebpage }),
                   let command = CreatorChatCommand.parse(message.text) else {
                 continue
+            }
+            if outgoing {
+                switch command {
+                case .custom, .regular: break
+                default: continue
+                }
             }
             switch command {
             case let .collectible(command):
@@ -107,10 +123,16 @@ final class CreatorChatGiftResolver {
                 regularMessages.append((message.id, "bear", caption))
                 captionEntities[message.id] = creatorCaptionEntities(message, caption: caption)
             case let .regular(query, caption):
-                regularMessages.append((message.id, query, caption))
+                if let alias = CreatorChatCommand.customAlias(query),
+                   CreatorChatCommand.regularGiftAliases[CreatorChatCommand.regularGiftName(alias)] == nil {
+                    customMessages.append((message.id, alias, caption, outgoing))
+                }
+                if incoming {
+                    regularMessages.append((message.id, query, caption))
+                }
                 captionEntities[message.id] = creatorCaptionEntities(message, caption: caption)
             case let .custom(alias, caption):
-                customMessages.append((message.id, alias, caption))
+                customMessages.append((message.id, alias, caption, outgoing))
                 captionEntities[message.id] = creatorCaptionEntities(message, caption: caption)
             case let .stars(count):
                 stars[message.id] = count
@@ -156,11 +178,11 @@ final class CreatorChatGiftResolver {
             var profileGifts: [CreatorGiftLedger.ProfileGift] = []
             let encoder = JSONEncoder()
             encoder.outputFormatting = .sortedKeys
-            func save(_ gift: StarGift, id: EngineMessage.Id, caption: String?, isBear: Bool) {
-                guard let sender, let date = dates[id], let data = try? encoder.encode(gift) else { return }
+            func save(_ gift: StarGift, id: EngineMessage.Id, caption: String?, isBear: Bool, outgoing: Bool = false) {
+                guard let date = dates[id], let data = try? encoder.encode(gift), outgoing || sender != nil else { return }
                 profileGifts.append(.init(
                     key: creatorGiftKey(id), chatId: id.peerId.id._internalGetInt64Value(), namespace: id.namespace,
-                    messageId: id.id, date: date, senderName: sender.compactDisplayTitle, caption: caption,
+                    messageId: id.id, date: date, senderName: outgoing ? "" : (sender?.compactDisplayTitle ?? ""), caption: caption,
                     captionEntities: captionEntities[id].flatMap { try? encoder.encode($0) },
                     giftData: data, isBear: isBear, chatPeerNamespace: id.peerId.namespace == Namespaces.Peer.CloudUser ? nil : id.peerId.namespace._internalGetInt32Value()
                 ))
@@ -213,7 +235,8 @@ final class CreatorChatGiftResolver {
                 }
             }
             var customByAlias: [String: StarGift] = [:]
-            for (id, alias, caption) in customMessages {
+            var outgoingCustomGifts = Set<EngineMessage.Id>()
+            for (id, alias, caption, outgoing) in customMessages {
                 let gift: StarGift
                 if let data = ledger.profileGift(for: creatorGiftKey(id))?.giftData,
                    let saved = try? decoder.decode(StarGift.self, from: data),
@@ -229,16 +252,18 @@ final class CreatorChatGiftResolver {
                 } else {
                     continue
                 }
+                let displaySender = outgoing ? self.context.account.peerId : senderId
                 switch gift {
                 case let .generic(gift):
-                    gifts[id] = creatorRegularGiftAction(gift, caption: caption, entities: captionEntities[id], senderId: senderId, canUpgrade: false)
+                    gifts[id] = creatorRegularGiftAction(gift, caption: caption, entities: captionEntities[id], senderId: displaySender, canUpgrade: false)
                 case let .unique(gift):
-                    gifts[id] = creatorUniqueGiftAction(gift, caption: caption, entities: captionEntities[id], senderId: senderId)
+                    gifts[id] = creatorUniqueGiftAction(gift, caption: caption, entities: captionEntities[id], senderId: displaySender)
                 }
-                save(gift, id: id, caption: caption, isBear: false)
+                if outgoing { outgoingCustomGifts.insert(id) }
+                save(gift, id: id, caption: caption, isBear: false, outgoing: outgoing)
             }
             CreatorGiftLedger.saveProfileGifts(profileGifts, accountId: accountId)
-            return CreatorChatGiftState(gifts: gifts, sender: sender, sourceAuthorId: sourceAuthorId)
+            return CreatorChatGiftState(gifts: gifts, sender: sender, sourceAuthorId: sourceAuthorId, outgoingCustomGifts: outgoingCustomGifts)
         }
     }
 

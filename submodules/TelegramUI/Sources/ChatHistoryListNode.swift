@@ -2341,7 +2341,7 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
                        creatorGifts.gifts[message.id] == nil {
                         return nil
                     }
-                    return creatorGifts.sender == nil ? entry : creatorGifts.render(entry)
+                    return creatorGifts.sender == nil && creatorGifts.outgoingCustomGifts.isEmpty ? entry : creatorGifts.render(entry)
                 }
                 let lastHeaderId = filteredEntries.last.flatMap { listMessageDateHeaderId(timestamp: $0.index.timestamp) } ?? 0
                 let processedView = ChatHistoryView(originalView: view, filteredEntries: filteredEntries, associatedData: associatedData, lastHeaderId: lastHeaderId, id: id, locationInput: update.2, ignoreMessagesInTimestampRange: update.3, ignoreMessageIds: update.4)
@@ -4106,9 +4106,15 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
     private func originalCreatorCommand(for message: Message) -> Message? {
         guard message.text.isEmpty, !message.media.isEmpty,
               let original = self.historyView?.originalView.entries.first(where: { $0.message.id == message.id })?.message,
-              original.flags.contains(.Incoming), original.media.isEmpty,
-              CreatorChatCommand.parse(original.text) != nil else {
+              original.media.allSatisfy({ $0 is TelegramMediaWebpage }),
+              let command = CreatorChatCommand.parse(original.text) else {
             return nil
+        }
+        if !original.flags.contains(.Incoming) {
+            switch command {
+            case .custom, .regular: break
+            default: return nil
+            }
         }
         return original
     }

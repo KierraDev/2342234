@@ -119,7 +119,7 @@ public enum CreatorCustomGiftLibrary {
     // Mutations are called on the main queue by the library screen.
     public static func save(accountId: Int64, id: Int64?, alias: String, title: String, animation: Data?, appearance: Appearance) throws {
         let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let alias = CreatorChatCommand.customAlias(alias.trimmingCharacters(in: .whitespacesAndNewlines)),
+        guard let alias = CreatorChatCommand.customAliasFromInput(alias),
               !title.isEmpty, title.count <= 64 else { throw SaveError.invalidName }
         guard !appearance.modelName.isEmpty, appearance.modelName.count <= 64,
               appearance.number > 0 else { throw SaveError.invalidAppearance }

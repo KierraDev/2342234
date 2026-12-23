@@ -88,6 +88,15 @@ final class CreatorCustomGiftController: UITableViewController, UIDocumentPicker
         return configuration
     }
 
+    override func tableView(_ tableView: UITableView, leadingSwipeActionsConfigurationForRowAt indexPath: IndexPath) -> UISwipeActionsConfiguration? {
+        let command = "gift custom \(self.gifts[indexPath.row].alias)"
+        let action = UIContextualAction(style: .normal, title: self.tr("Скопировать команду", "Copy command")) { _, _, done in
+            UIPasteboard.general.string = command
+            done(true)
+        }
+        return UISwipeActionsConfiguration(actions: [action])
+    }
+
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
         guard let url = urls.first, !self.importing else { return }
         self.importing = true
@@ -133,7 +142,7 @@ final class CreatorCustomGiftController: UITableViewController, UIDocumentPicker
         let entry = self.gifts.first { $0.id == id }
         let data = animation ?? id.flatMap { CreatorCustomGiftLibrary.asset(accountId: self.accountId, id: $0) }
         guard let data else {
-            self.alert(self.tr("?? ??????? ??????? ????????.", "Could not open the animation."))
+            self.alert(self.tr("Не удалось открыть анимацию.", "Could not open the animation."))
             return
         }
         let editor = CreatorCustomGiftEditor(

@@ -208,7 +208,7 @@ final class CreatorCustomGiftEditor: UIViewController {
         }
         self.navigationItem.rightBarButtonItem?.isEnabled = !title.isEmpty && title.count <= 64
             && !appearance.modelName.isEmpty && appearance.modelName.count <= 64 && appearance.number > 0
-            && CreatorChatCommand.customAlias(alias) != nil
+            && CreatorChatCommand.customAliasFromInput(alias) != nil
     }
 
     @objc private func save() {

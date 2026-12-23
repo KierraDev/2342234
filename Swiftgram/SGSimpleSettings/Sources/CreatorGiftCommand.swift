@@ -134,6 +134,16 @@ public enum CreatorChatCommand: Equatable {
         return alias
     }
 
+    public static func customAliasFromInput(_ input: String) -> String? {
+        let value = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let alias = Self.customAlias(value) { return alias }
+        if case let .custom(alias, nil)? = Self.parse(value, allowBareCollectible: false) { return alias }
+        if case let .regular(query, nil)? = Self.parse(value, allowBareCollectible: false) {
+            return Self.customAlias(query)
+        }
+        return nil
+    }
+
     public var isRecognizedPreview: Bool {
         switch self {
         case let .regular(query, _):
@@ -221,6 +231,9 @@ extension CreatorGiftCommand {
         assert(CreatorChatCommand.parse("gift custom winter_bear") == .custom(alias: "winter_bear", caption: nil))
         assert(CreatorChatCommand.parse("gift custom ../bear") == nil)
         assert(CreatorChatCommand.parse("gift custom") == nil)
+        assert(CreatorChatCommand.customAliasFromInput(" /gift custom Winter-Bear ") == "winter-bear")
+        assert(CreatorChatCommand.customAliasFromInput("gift winter-bear") == "winter-bear")
+        assert(CreatorChatCommand.customAliasFromInput("gift custom winter-bear caption") == nil)
         for (id, gift) in CreatorChatCommand.archivedGifts {
             assert(CreatorChatCommand.parse("gift \(gift.alias) caption") == .regular(query: gift.alias, caption: "caption"))
             assert(CreatorChatCommand.parse("gift regular \(id)")?.isRecognizedPreview == true)
