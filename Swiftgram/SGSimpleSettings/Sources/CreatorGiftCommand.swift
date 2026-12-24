@@ -233,6 +233,8 @@ extension CreatorGiftCommand {
         assert(CreatorChatCommand.parse("gift custom") == nil)
         assert(CreatorChatCommand.customAliasFromInput(" /gift custom Winter-Bear ") == "winter-bear")
         assert(CreatorChatCommand.customAliasFromInput("gift winter-bear") == "winter-bear")
+        assert(CreatorChatCommand.customAliasFromInput("gift sneakers") == "sneakers")
+        assert(CreatorChatCommand.parse("gift sneakers") == .regular(query: "sneakers", caption: nil))
         assert(CreatorChatCommand.customAliasFromInput("gift custom winter-bear caption") == nil)
         for (id, gift) in CreatorChatCommand.archivedGifts {
             assert(CreatorChatCommand.parse("gift \(gift.alias) caption") == .regular(query: gift.alias, caption: "caption"))

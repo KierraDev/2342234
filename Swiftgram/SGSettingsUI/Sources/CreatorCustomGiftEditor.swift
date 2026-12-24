@@ -21,6 +21,7 @@ final class CreatorCustomGiftEditor: UIViewController {
     private let aliasField = UITextField()
     private let modelField = UITextField()
     private let numberField = UITextField()
+    private let commandExample = UILabel()
     private let patternButton = UIButton(type: .system)
     private let colorWell = UIColorWell()
     private var swatches: [UIButton] = []
@@ -128,7 +129,13 @@ final class CreatorCustomGiftEditor: UIViewController {
         self.aliasField.autocapitalizationType = .none
         self.aliasField.autocorrectionType = .no
         self.aliasField.keyboardType = .asciiCapable
-        fields.addArrangedSubview(self.row(self.tr("Имя команды", "Command name"), control: self.field(self.aliasField, placeholder: "winterbear")))
+        let command = self.row(self.tr("Команда", "Command"), control: self.field(self.aliasField, placeholder: "gift winterbear"))
+        self.commandExample.font = .preferredFont(forTextStyle: .footnote)
+        self.commandExample.adjustsFontForContentSizeCategory = true
+        self.commandExample.textColor = .secondaryLabel
+        self.commandExample.numberOfLines = 0
+        command.addArrangedSubview(self.commandExample)
+        fields.addArrangedSubview(command)
         self.update()
     }
 
@@ -190,7 +197,9 @@ final class CreatorCustomGiftEditor: UIViewController {
     private func update() {
         let appearance = self.appearance
         let title = (self.titleField.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let alias = (self.aliasField.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let alias = CreatorChatCommand.customAliasFromInput(self.aliasField.text ?? "")
+        self.commandExample.text = alias.map { "gift custom \($0)" }
+            ?? self.tr("Можно ввести имя или полную команду с пробелом.", "Enter a name or the full command, including the space.")
         self.preview.update(title: title.isEmpty ? self.tr("Подарок", "Gift") : title, appearance: appearance)
         self.patternButton.setTitle(self.patternTitle(self.pattern), for: .normal)
         let patterns: [GiftLibrary.Pattern?] = [nil] + GiftLibrary.Pattern.allCases.map { Optional($0) }
@@ -208,7 +217,7 @@ final class CreatorCustomGiftEditor: UIViewController {
         }
         self.navigationItem.rightBarButtonItem?.isEnabled = !title.isEmpty && title.count <= 64
             && !appearance.modelName.isEmpty && appearance.modelName.count <= 64 && appearance.number > 0
-            && CreatorChatCommand.customAliasFromInput(alias) != nil
+            && alias != nil
     }
 
     @objc private func save() {
