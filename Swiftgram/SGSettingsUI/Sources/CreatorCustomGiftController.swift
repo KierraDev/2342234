@@ -104,38 +104,64 @@ final class CreatorCustomGiftController: UITableViewController, UIDocumentPicker
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            let animation = Self.readAnimation(url)
+            let result = Self.readAnimation(url)
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 self.importing = false
                 self.navigationItem.rightBarButtonItem?.isEnabled = true
-                guard let animation else {
-                    self.alert(self.tr("Нужен корректный векторный .tgs 512×512 до 256 КБ и до 10 секунд.", "Choose a valid 512×512 vector .tgs up to 256 KB and 10 seconds long."))
-                    return
+                switch result {
+                case let .success(animation):
+                    let name = String(url.deletingPathExtension().lastPathComponent.prefix(64))
+                    self.edit(id: nil, title: name, alias: "", animation: animation)
+                case let .failure(error):
+                    self.alert(self.importErrorMessage(error))
                 }
-                let name = String(url.deletingPathExtension().lastPathComponent.prefix(64))
-                self.edit(id: nil, title: name, alias: "", animation: animation)
             }
         }
     }
 
-    private static func readAnimation(_ url: URL) -> Data? {
-        guard url.pathExtension.lowercased() == "tgs",
-              let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
-              (1 ... CreatorCustomGiftLibrary.maxFileSize).contains(size),
-              let data = try? Data(contentsOf: url, options: .mappedIfSafe), data.count == size,
-              let json = TGGUnzipData(data, 2 * 1024 * 1024),
-              let document = (try? JSONSerialization.jsonObject(with: json)) as? [String: Any],
-              document["w"] as? Int == 512, document["h"] as? Int == 512,
-              let start = document["ip"] as? Double, start.isFinite, start >= 0,
-              let end = document["op"] as? Double, end.isFinite,
+    private enum ImportError: Error {
+        case unreadable, fileTooLarge, invalidArchive, invalidDocument
+        case invalidDimensions, invalidTiming, rasterAssets, rendererRejected
+    }
+
+    private func importErrorMessage(_ error: ImportError) -> String {
+        switch error {
+        case .unreadable: return self.tr("Не удалось прочитать файл. Сохраните его в «Файлы» и выберите снова.", "Could not read the file. Save it to Files and try again.")
+        case .fileTooLarge: return self.tr("Файл TGS превышает 256 КБ.", "The TGS file exceeds 256 KB.")
+        case .invalidArchive: return self.tr("Не удалось распаковать TGS. Архив повреждён или данные после распаковки превышают 8 МБ.", "Could not unpack the TGS. The archive is damaged or exceeds 8 MB when unpacked.")
+        case .invalidDocument: return self.tr("В файле нет корректной анимации Lottie.", "The file does not contain a valid Lottie animation.")
+        case .invalidDimensions: return self.tr("Нужен холст 512×512.", "The animation must use a 512×512 canvas.")
+        case .invalidTiming: return self.tr("Нужна анимация до 9 секунд с частотой от 1 до 60 FPS.", "The animation must be up to 9 seconds long and use 1 to 60 FPS.")
+        case .rasterAssets: return self.tr("TGS должен быть векторным. В файле есть растровые изображения.", "The TGS must be vector-only. It contains raster images.")
+        case .rendererRejected: return self.tr("Этот TGS не открывается в движке анимаций Swiftgram.", "Swiftgram’s animation renderer could not open this TGS.")
+        }
+    }
+
+    private static func readAnimation(_ url: URL) -> Result<Data, ImportError> {
+        let data: Data
+        do {
+            let file = try FileHandle(forReadingFrom: url)
+            defer { try? file.close() }
+            data = try file.read(upToCount: CreatorCustomGiftLibrary.maxFileSize + 1) ?? Data()
+        } catch {
+            return .failure(.unreadable)
+        }
+        guard data.count <= CreatorCustomGiftLibrary.maxFileSize else { return .failure(.fileTooLarge) }
+        guard let json = TGGUnzipData(data, CreatorCustomGiftLibrary.maxAnimationJSONSize),
+              json.count <= Int(CreatorCustomGiftLibrary.maxAnimationJSONSize) else { return .failure(.invalidArchive) }
+        guard let document = (try? JSONSerialization.jsonObject(with: json)) as? [String: Any],
+              let layers = document["layers"] as? [[String: Any]], !layers.isEmpty else { return .failure(.invalidDocument) }
+        guard document["w"] as? Double == 512, document["h"] as? Double == 512 else { return .failure(.invalidDimensions) }
+        guard let start = document["ip"] as? Double, start.isFinite, start >= 0,
+              let end = document["op"] as? Double, end.isFinite, end > start,
               let frameRate = document["fr"] as? Double, (1 ... 60).contains(frameRate),
-              end > start, end - start <= frameRate * 10,
-              let layers = document["layers"] as? [[String: Any]], !layers.isEmpty,
-              (document["assets"] as? [[String: Any]] ?? []).allSatisfy({ $0["p"] == nil && $0["u"] == nil }),
-              let instance = makeLottieInstance(data: json, fitzModifier: .none, colorReplacements: nil),
-              instance.frameCount > 0 else { return nil }
-        return data
+              end - start <= frameRate * 9 else { return .failure(.invalidTiming) }
+        let assets = document["assets"] as? [[String: Any]] ?? []
+        guard assets.allSatisfy({ $0["p"] == nil }) else { return .failure(.rasterAssets) }
+        guard let instance = makeLottieInstance(data: json, fitzModifier: .none, colorReplacements: nil),
+              instance.frameCount > 0 else { return .failure(.rendererRejected) }
+        return .success(data)
     }
 
     private func edit(id: Int64?, title: String, alias: String, animation: Data?) {

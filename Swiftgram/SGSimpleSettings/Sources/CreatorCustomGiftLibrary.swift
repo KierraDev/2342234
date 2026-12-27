@@ -86,6 +86,7 @@ public enum CreatorCustomGiftLibrary {
     }
 
     public static let maxFileSize = 256 * 1024
+    public static let maxAnimationJSONSize: UInt32 = 8 * 1024 * 1024
     private static let ids: ClosedRange<Int64> = (-9_100_000_000_000_000_000) ... (-9_000_000_000_000_000_000)
     private static let changed = Notification.Name("CreatorCustomGiftLibraryChanged")
 

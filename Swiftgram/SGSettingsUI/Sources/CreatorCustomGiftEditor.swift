@@ -280,7 +280,8 @@ private final class CreatorCustomGiftPreview: UIView {
     required init?(coder: NSCoder) { return nil }
 
     func setAnimation(_ data: Data) {
-        guard let json = TGGUnzipData(data, 2 * 1024 * 1024) else { return }
+        guard let json = TGGUnzipData(data, GiftLibrary.maxAnimationJSONSize),
+              json.count <= Int(GiftLibrary.maxAnimationJSONSize) else { return }
         let size = CGSize(width: 156, height: 156)
         let component = LottieComponent(content: AnimationContent(json: json), startingPosition: .begin, size: size, loop: true)
         let _ = self.animation.update(transition: .immediate, component: AnyComponent(component), environment: {}, containerSize: size)
