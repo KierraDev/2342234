@@ -148,14 +148,13 @@ final class CreatorAudioPlayback {
         let regular = query.lowercased().hasPrefix("regular ") ? String(query.dropFirst(8)) : query
         let name = CreatorChatCommand.regularGiftName(regular)
         guard !name.isEmpty else { return nil }
-        let id = Int64(regular) ?? CreatorChatCommand.regularGiftAliases[name]
+        let id = CreatorChatCommand.regularGiftId(regular)
         if let id, CreatorChatCommand.archivedGifts[id] != nil {
             return ("gift regular \(id)", nil)
         }
         for item in catalog {
             guard case let .generic(gift) = item else { continue }
-            let names = [gift.title, gift.auctionSlug].compactMap { $0 }.map(CreatorChatCommand.regularGiftName)
-            if id == gift.id || (id == nil && names.contains(name)) {
+            if CreatorChatCommand.catalogGiftMatches(regular, id: gift.id, title: gift.title, auctionSlug: gift.auctionSlug) {
                 return ("gift regular \(gift.id)", nil)
             }
         }

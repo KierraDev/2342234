@@ -94,7 +94,11 @@ public enum CreatorChatCommand: Equatable {
 
     public static let maximumStars: Int64 = 1_000_000_000
 
+    public static let classicBearId: Int64 = 5170233102089322756
+
     public static let archivedGifts: [Int64: (alias: String, title: String)] = [
+        classicBearId: ("classicbear", "Teddy Bear"),
+        5868290979907241513: ("holidaybear", "Holiday Teddy Bear"),
         5992502615223568003: ("halloweenbear", "Halloween Teddy Bear"),
         5974210632977745012: ("footballbear", "Football Teddy Bear"),
         6026193266406327981: ("hammerbear", "Hammer Teddy Bear"),
@@ -109,7 +113,7 @@ public enum CreatorChatCommand: Equatable {
 
     public static let regularGiftAliases: [String: Int64] = [
         "heart": 5170145012310081615, "loveheart": 5170145012310081615,
-        "bear": 5170233102089322756, "teddybear": 5170233102089322756,
+        "bear": classicBearId, "teddybear": classicBearId,
         "box": 5170250947678437525, "giftbox": 5170250947678437525,
         "rose": 5168103777563050263, "redrose": 5168103777563050263,
         "cake": 5170144170496491616, "birthdaycake": 5170144170496491616,
@@ -123,6 +127,32 @@ public enum CreatorChatCommand: Equatable {
 
     public static func regularGiftName(_ value: String) -> String {
         return String(value.lowercased().filter { $0.isLetter || $0.isNumber })
+    }
+
+    public static func regularGiftId(_ query: String) -> Int64? {
+        let name = Self.regularGiftName(query)
+        if let id = Int64(query) ?? Self.regularGiftAliases[name] {
+            return id
+        }
+        for prefix in ["bear", "gift"] where name.hasPrefix(prefix) {
+            if let id = Self.amount(name.dropFirst(prefix.count), maximum: Int64.max), id > Int64(Int32.max) {
+                return id
+            }
+        }
+        return nil
+    }
+
+    public static func catalogGiftMatches(_ query: String, id: Int64, title: String?, auctionSlug: String?) -> Bool {
+        if let requestedId = Self.regularGiftId(query) {
+            return requestedId == id
+        }
+        let name = Self.regularGiftName(query)
+        return !name.isEmpty && [title, auctionSlug].compactMap { $0 }.contains { Self.regularGiftName($0) == name }
+    }
+
+    public static func isCatalogBear(title: String?, stickerText: String?) -> Bool {
+        if stickerText?.contains("\u{1F9F8}") == true { return true }
+        return title?.lowercased().split(whereSeparator: { !$0.isLetter }).contains("bear") == true
     }
 
     public static func customAlias(_ value: String) -> String? {
@@ -147,7 +177,7 @@ public enum CreatorChatCommand: Equatable {
     public var isRecognizedPreview: Bool {
         switch self {
         case let .regular(query, _):
-            return Self.regularGiftAliases[Self.regularGiftName(query)] != nil || Int64(query).flatMap { Self.archivedGifts[$0] } != nil
+            return Self.regularGiftId(query).flatMap { Self.archivedGifts[$0] } != nil || Self.regularGiftAliases[Self.regularGiftName(query)] != nil
         case .collectible, .stars, .bear:
             return true
         case .custom:
@@ -186,7 +216,7 @@ public enum CreatorChatCommand: Equatable {
             return .custom(alias: alias, caption: tail.count == 2 ? String(tail[1]) : nil)
         default:
             let query = String(parts[1])
-            if Self.regularGiftAliases[Self.regularGiftName(query)] == nil,
+            if Self.regularGiftId(query) == nil,
                let command = CreatorGiftCommand.parse(text) {
                 return .collectible(command)
             }
@@ -236,6 +266,11 @@ extension CreatorGiftCommand {
         assert(CreatorChatCommand.customAliasFromInput("gift sneakers") == "sneakers")
         assert(CreatorChatCommand.parse("gift sneakers") == .regular(query: "sneakers", caption: nil))
         assert(CreatorChatCommand.customAliasFromInput("gift custom winter-bear caption") == nil)
+        assert(CreatorChatCommand.parse("gift bear5868290979907241513 2026") == .regular(query: "bear5868290979907241513", caption: "2026"))
+        assert(CreatorChatCommand.catalogGiftMatches("bear-5868290979907241513", id: 5868290979907241513, title: nil, auctionSlug: nil))
+        assert(CreatorChatCommand.catalogGiftMatches("snow-day-bear", id: 123, title: "Snow Day Bear", auctionSlug: nil))
+        assert(!CreatorChatCommand.catalogGiftMatches("bear", id: 5868290979907241513, title: "Teddy Bear", auctionSlug: nil))
+        assert(CreatorChatCommand.isCatalogBear(title: nil, stickerText: "\u{1F9F8}"))
         for (id, gift) in CreatorChatCommand.archivedGifts {
             assert(CreatorChatCommand.parse("gift \(gift.alias) caption") == .regular(query: gift.alias, caption: "caption"))
             assert(CreatorChatCommand.parse("gift regular \(id)")?.isRecognizedPreview == true)

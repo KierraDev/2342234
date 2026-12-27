@@ -155,8 +155,14 @@ public func creatorModeSettingsController(context: AccountContext) -> ViewContro
                       observePeer(settings.appearanceProfilePeerId), observePeer(settings.groupSenderPeerId))
         |> map { chat, profile, groupSender in (settings, chat, profile, groupSender) }
     }
-    let signal = combineLatest(configuration, context.sharedContext.presentationData, CreatorGiftLedger.observe(accountId: accountId))
-    |> map { configuration, presentationData, ledger -> (ItemListControllerState, (ItemListNodeState, Any)) in
+    let catalog = Signal<[StarGift]?, NoError> { subscriber in
+        let disposables = DisposableSet()
+        disposables.add(context.engine.payments.cachedStarGifts().start(next: subscriber.putNext))
+        disposables.add(context.engine.payments.keepStarGiftsUpdated().start())
+        return disposables
+    }
+    let signal = combineLatest(configuration, context.sharedContext.presentationData, CreatorGiftLedger.observe(accountId: accountId), catalog)
+    |> map { configuration, presentationData, ledger, catalog -> (ItemListControllerState, (ItemListNodeState, Any)) in
         let (settings, chat, profile, groupSender) = configuration
         let listPresentationData = ItemListPresentationData(presentationData)
         let language = presentationData.strings.baseLanguageCode
@@ -186,6 +192,21 @@ public func creatorModeSettingsController(context: AccountContext) -> ViewContro
         }
         entries.append(.header(id: 9, section: .commands, text: i18n("CreatorMode.Commands", language), badge: nil))
         entries.append(.notice(id: 10, section: .commands, text: i18n("CreatorMode.CommandExamples", language)))
+        if settings.enabled {
+            var bearCommands = ["gift bear", "gift holidaybear"]
+            for item in catalog ?? [] {
+                guard case let .generic(gift) = item,
+                      CreatorChatCommand.archivedGifts[gift.id] == nil,
+                      CreatorChatCommand.isCatalogBear(title: gift.title, stickerText: TelegramMediaFile.Accessor(gift.file).stickerDisplayText) else { continue }
+                let command = "gift bear\(gift.id)"
+                if let title = gift.title, !title.isEmpty {
+                    bearCommands.append("\(title) \u{00B7} \(command)")
+                } else {
+                    bearCommands.append(command)
+                }
+            }
+            entries.append(.notice(id: 16, section: .commands, text: bearCommands.joined(separator: "\n")))
+        }
         entries.append(.disclosure(id: 11, section: .commands, link: .customGifts, text: language.hasPrefix("ru") ? "Свои подарки" : "Custom gifts"))
         if settings.enabled {
             let balanceTitle = "\(i18n("CreatorMode.StarsBalance", language)) · \(ledger.balance) ⭐"

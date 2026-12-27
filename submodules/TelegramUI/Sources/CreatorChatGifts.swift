@@ -15,10 +15,10 @@ struct CreatorChatGiftState {
     let gifts: [EngineMessage.Id: TelegramMediaActionType]
     let sender: EnginePeer?
     let sourceAuthorId: EnginePeer.Id?
-    let outgoingCustomGifts: Set<EngineMessage.Id>
+    let outgoingGifts: Set<EngineMessage.Id>
 
     static var empty: CreatorChatGiftState {
-        return CreatorChatGiftState(gifts: [:], sender: nil, sourceAuthorId: nil, outgoingCustomGifts: [])
+        return CreatorChatGiftState(gifts: [:], sender: nil, sourceAuthorId: nil, outgoingGifts: [])
     }
 
     func render(_ entry: ChatHistoryEntry) -> ChatHistoryEntry {
@@ -32,7 +32,7 @@ struct CreatorChatGiftState {
             }, presentationData)
         }
         if case let .MessageEntry(message, presentationData, isRead, location, selection, attributes) = entry,
-           self.outgoingCustomGifts.contains(message.id), let gift = self.gifts[message.id] {
+           self.outgoingGifts.contains(message.id), let gift = self.gifts[message.id] {
             var displayAttributes = attributes
             displayAttributes.isCreatorGiftPreview = true
             let displayMessage = message.withUpdatedMedia([TelegramMediaAction(action: gift)]).withUpdatedText("")
@@ -95,7 +95,7 @@ final class CreatorChatGiftResolver {
         }
         let senderId = EnginePeer.Id(namespace: Namespaces.Peer.CloudUser, id: ._internalFromInt64Value(appearanceId))
         var collectibles: [String: (command: CreatorGiftCommand, messages: [(EngineMessage.Id, String?)])] = [:]
-        var regularMessages: [(id: EngineMessage.Id, query: String, caption: String?)] = []
+        var regularMessages: [(id: EngineMessage.Id, query: String, caption: String?, outgoing: Bool)] = []
         var customMessages: [(id: EngineMessage.Id, alias: String, caption: String?, outgoing: Bool)] = []
         var stars: [EngineMessage.Id: Int64] = [:]
         var dates: [EngineMessage.Id: Int32] = [:]
@@ -111,7 +111,7 @@ final class CreatorChatGiftResolver {
             }
             if outgoing {
                 switch command {
-                case .custom, .regular: break
+                case .custom, .regular, .bear: break
                 default: continue
                 }
             }
@@ -120,16 +120,14 @@ final class CreatorChatGiftResolver {
                 collectibles[command.telegramSlug, default: (command, [])].messages.append((message.id, command.caption))
                 captionEntities[message.id] = creatorCaptionEntities(message, caption: command.caption)
             case let .bear(caption):
-                regularMessages.append((message.id, "bear", caption))
+                regularMessages.append((message.id, "bear", caption, outgoing))
                 captionEntities[message.id] = creatorCaptionEntities(message, caption: caption)
             case let .regular(query, caption):
                 if let alias = CreatorChatCommand.customAlias(query),
-                   CreatorChatCommand.regularGiftAliases[CreatorChatCommand.regularGiftName(alias)] == nil {
+                   CreatorChatCommand.regularGiftId(alias) == nil {
                     customMessages.append((message.id, alias, caption, outgoing))
                 }
-                if incoming {
-                    regularMessages.append((message.id, query, caption))
-                }
+                regularMessages.append((message.id, query, caption, outgoing))
                 captionEntities[message.id] = creatorCaptionEntities(message, caption: caption)
             case let .custom(alias, caption):
                 customMessages.append((message.id, alias, caption, outgoing))
@@ -205,37 +203,43 @@ final class CreatorChatGiftResolver {
                     save(.unique(gift), id: id, caption: caption, isBear: false)
                 }
             }
-            for (id, query, caption) in regularMessages {
-                let name = CreatorChatCommand.regularGiftName(query)
-                guard !name.isEmpty else { continue }
-                let giftId = Int64(query) ?? CreatorChatCommand.regularGiftAliases[name]
-                if let bear = regular.first(where: { gift in
-                    if let giftId { return gift.id == giftId }
-                    return [gift.title, gift.auctionSlug].compactMap { $0 }.contains {
-                        CreatorChatCommand.regularGiftName($0) == name
-                    }
-                }) ?? giftId.flatMap({ CreatorBearCatalog.archivedGift(context: self.context, id: $0) }) {
-                    let isBear = bear.id == 5170233102089322756
-                    let key = creatorGiftKey(id)
-                    save(.generic(bear), id: id, caption: caption, isBear: isBear)
-                    if let upgraded = CreatorCollectibleGift.savedUpgradeResult(context: self.context, ledger: ledger, key: key) {
-                        gifts[id] = creatorUniqueGiftAction(upgraded, caption: caption, entities: captionEntities[id], senderId: senderId)
-                    } else if let craftedGift = CreatorCollectibleGift.savedCraftResult(context: self.context, ledger: ledger, key: key) {
-                        gifts[id] = creatorUniqueGiftAction(craftedGift, caption: caption, entities: captionEntities[id], senderId: senderId, isCrafted: true)
-                    } else if ledger.upgradedBears.contains(key), let catalog {
-                        let variant = ledger.bearVariant(for: key) ?? Int(id.id.magnitude)
-                        let upgraded = catalog.gift(bear, id: id, variant: variant, crafted: ledger.isCraftedBear(key))
-                        gifts[id] = creatorUniqueGiftAction(upgraded, caption: caption, entities: captionEntities[id], senderId: senderId, isCrafted: ledger.isCraftedBear(key))
-                    } else {
-                        gifts[id] = creatorRegularGiftAction(
-                            bear, caption: caption, entities: captionEntities[id], senderId: senderId,
-                            canUpgrade: CreatorLocalUpgrade.kind(for: bear.id) != nil && !ledger.isCraftingMaterial(key)
-                        )
-                    }
+            var outgoingGifts = Set<EngineMessage.Id>()
+            for (id, query, caption, outgoing) in regularMessages {
+                let key = creatorGiftKey(id)
+                let giftId = CreatorChatCommand.regularGiftId(query)
+                let previous: StarGift.Gift?
+                if let data = ledger.profileGift(for: key)?.giftData,
+                   case let .generic(saved)? = try? decoder.decode(StarGift.self, from: data),
+                   CreatorChatCommand.catalogGiftMatches(query, id: saved.id, title: saved.title, auctionSlug: saved.auctionSlug) {
+                    previous = saved
+                } else {
+                    previous = nil
+                }
+                let match = regular.first { gift in
+                    CreatorChatCommand.catalogGiftMatches(query, id: gift.id, title: gift.title, auctionSlug: gift.auctionSlug)
+                }
+                guard let gift = match ?? previous ?? giftId.flatMap({ CreatorBearCatalog.archivedGift(context: self.context, id: $0) }) else {
+                    continue
+                }
+                let displaySender = outgoing ? self.context.account.peerId : senderId
+                if outgoing { outgoingGifts.insert(id) }
+                save(.generic(gift), id: id, caption: caption, isBear: gift.id == CreatorChatCommand.classicBearId, outgoing: outgoing)
+                if let upgraded = CreatorCollectibleGift.savedUpgradeResult(context: self.context, ledger: ledger, key: key) {
+                    gifts[id] = creatorUniqueGiftAction(upgraded, caption: caption, entities: captionEntities[id], senderId: displaySender)
+                } else if let craftedGift = CreatorCollectibleGift.savedCraftResult(context: self.context, ledger: ledger, key: key) {
+                    gifts[id] = creatorUniqueGiftAction(craftedGift, caption: caption, entities: captionEntities[id], senderId: displaySender, isCrafted: true)
+                } else if ledger.upgradedBears.contains(key), let catalog {
+                    let variant = ledger.bearVariant(for: key) ?? Int(id.id.magnitude)
+                    let upgraded = catalog.gift(gift, id: id, variant: variant, crafted: ledger.isCraftedBear(key))
+                    gifts[id] = creatorUniqueGiftAction(upgraded, caption: caption, entities: captionEntities[id], senderId: displaySender, isCrafted: ledger.isCraftedBear(key))
+                } else {
+                    gifts[id] = creatorRegularGiftAction(
+                        gift, caption: caption, entities: captionEntities[id], senderId: displaySender,
+                        canUpgrade: CreatorLocalUpgrade.kind(for: gift.id) != nil && !ledger.isCraftingMaterial(key)
+                    )
                 }
             }
             var customByAlias: [String: StarGift] = [:]
-            var outgoingCustomGifts = Set<EngineMessage.Id>()
             for (id, alias, caption, outgoing) in customMessages {
                 let gift: StarGift
                 if let data = ledger.profileGift(for: creatorGiftKey(id))?.giftData,
@@ -259,11 +263,11 @@ final class CreatorChatGiftResolver {
                 case let .unique(gift):
                     gifts[id] = creatorUniqueGiftAction(gift, caption: caption, entities: captionEntities[id], senderId: displaySender)
                 }
-                if outgoing { outgoingCustomGifts.insert(id) }
+                if outgoing { outgoingGifts.insert(id) }
                 save(gift, id: id, caption: caption, isBear: false, outgoing: outgoing)
             }
             CreatorGiftLedger.saveProfileGifts(profileGifts, accountId: accountId)
-            return CreatorChatGiftState(gifts: gifts, sender: sender, sourceAuthorId: sourceAuthorId, outgoingCustomGifts: outgoingCustomGifts)
+            return CreatorChatGiftState(gifts: gifts, sender: sender, sourceAuthorId: sourceAuthorId, outgoingGifts: outgoingGifts)
         }
     }
 
