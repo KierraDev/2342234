@@ -1788,22 +1788,24 @@ public class ChatMessageGiftBubbleContentNode: ChatMessageBubbleContentNode {
                                 }
                             }
                             
-                            if let uniqueBackgroundColor, let uniqueSecondBackgroundColor, let uniquePatternColor, let uniquePatternFile {
+                            if let uniqueBackgroundColor, let uniqueSecondBackgroundColor {
+                                let isCustomGift = uniqueGift.map { CreatorCustomGiftLibrary.isCustomId($0.giftId) } ?? false
                                 let patternInset: CGFloat = 4.0
                                 let patternSize = CGSize(width: mediaBackgroundFrame.width - patternInset * 2.0, height: mediaBackgroundFrame.height - patternInset * 2.0)
-                                let files: [Int64: TelegramMediaFile] = [uniquePatternFile.fileId.id: uniquePatternFile]
+                                let files: [Int64: TelegramMediaFile] = uniquePatternFile.map { [$0.fileId.id: $0] } ?? [:]
                                 let _ = strongSelf.patternView.update(
                                     transition: .immediate,
                                     component: AnyComponent(PeerInfoCoverComponent(
                                         context: item.context,
-                                        subject: .custom(uniqueBackgroundColor, uniqueSecondBackgroundColor, uniquePatternColor, uniquePatternFile.fileId.id),
+                                        subject: .custom(uniqueBackgroundColor, uniqueSecondBackgroundColor, uniquePatternColor, uniquePatternFile?.fileId.id),
                                         files: files,
                                         isDark: false,
                                         avatarCenter: CGPoint(x: patternSize.width / 2.0, y: 104.0),
                                         avatarScale: 1.0,
                                         defaultHeight: patternSize.height,
                                         avatarTransitionFraction: 0.0,
-                                        patternTransitionFraction: 0.0
+                                        patternTransitionFraction: 0.0,
+                                        patternSpacingScale: isCustomGift ? 0.82 : 1.0
                                     )),
                                     environment: {},
                                     containerSize: patternSize
@@ -1816,6 +1818,8 @@ public class ChatMessageGiftBubbleContentNode: ChatMessageBubbleContentNode {
                                     }
                                     backgroundView.frame = CGRect(origin: .zero, size: patternSize).offsetBy(dx: mediaBackgroundFrame.minX + patternInset, dy: mediaBackgroundFrame.minY + patternInset)
                                 }
+                            } else {
+                                strongSelf.patternView.view?.removeFromSuperview()
                             }
                             
                             if let uniqueGift {

@@ -170,15 +170,16 @@ public struct CreatorBearCatalog {
         let file = Self.file(context: context, named: entry.assetName, id: entry.id, data: data)
         if let appearance = entry.appearance {
             let colors = appearance.colors
-            let backdropName = appearance.customColor == nil ? appearance.palette.rawValue.capitalized : "Custom"
+            let backdropName = appearance.customColor == nil ? appearance.palette.displayName : "Custom"
+            let backdropId = appearance.customColor == nil ? appearance.palette.backdropId : -100
             var attributes: [StarGift.UniqueGift.Attribute] = [
                 .model(name: appearance.modelName, file: file, rarity: .permille(1000), crafted: false),
-                .backdrop(name: backdropName, id: -100, innerColor: colors.inner, outerColor: colors.outer,
+                .backdrop(name: backdropName, id: backdropId, innerColor: colors.inner, outerColor: colors.outer,
                           patternColor: colors.pattern, textColor: colors.text, rarity: .permille(1000))
             ]
             if let pattern = appearance.pattern {
                 guard let symbol = Self.file(context: context, named: pattern.assetName, id: pattern.mediaId) else { return nil }
-                attributes.append(.pattern(name: pattern.rawValue.capitalized, file: symbol, rarity: .permille(1000)))
+                attributes.append(.pattern(name: pattern.displayName, file: symbol, rarity: .permille(1000)))
             }
             return .unique(StarGift.UniqueGift(
                 id: entry.id, giftId: entry.id, title: entry.title, number: appearance.number,

@@ -13,6 +13,25 @@ public enum CreatorCustomGiftLibrary {
 
     public enum Palette: String, CaseIterable, Codable {
         case graphite, ruby, amber, emerald, ocean, violet, blush, silver
+        case black, marineBlue, pistachio, indigoDye, hunterGreen, coralRed, tacticalPine, burgundy, moonstone
+
+        private var telegramBackdrop: (name: String, id: Int32, inner: Int32, outer: Int32, pattern: Int32, text: Int32)? {
+            switch self {
+            case .black: return ("Black", 0, 0x363738, 0x0E0F0F, 0x6C6868, 0x8C8F91)
+            case .marineBlue: return ("Marine Blue", 60, 0x4E689C, 0x3B4B7A, 0x010821, 0xBBCBF2)
+            case .pistachio: return ("Pistachio", 36, 0x97B07C, 0x5C814C, 0x28471B, 0xD9F2C9)
+            case .indigoDye: return ("Indigo Dye", 47, 0x537991, 0x416479, 0x031B29, 0xC2DCEE)
+            case .hunterGreen: return ("Hunter Green", 35, 0x8FAE78, 0x4B825B, 0x1C491F, 0xD8F5DE)
+            case .coralRed: return ("Coral Red", 25, 0xDA896B, 0xC4654F, 0x891200, 0xFFD9D2)
+            case .tacticalPine: return ("Tactical Pine", 61, 0x44826B, 0x2F6369, 0x002624, 0xB7E6D3)
+            case .burgundy: return ("Burgundy", 46, 0xA35E66, 0x6D414A, 0x340307, 0xE7BCC0)
+            case .moonstone: return ("Moonstone", 33, 0x7EB1B4, 0x588390, 0x164552, 0xDAF5FD)
+            default: return nil
+            }
+        }
+
+        public var displayName: String { self.telegramBackdrop?.name ?? self.rawValue.capitalized }
+        public var backdropId: Int32 { self.telegramBackdrop?.id ?? -100 }
 
         public var colors: (inner: Int32, outer: Int32, pattern: Int32, text: Int32) {
             switch self {
@@ -24,12 +43,27 @@ public enum CreatorCustomGiftLibrary {
             case .violet: return (0x775CAC, 0x33244F, 0xAD98DC, 0xF1E8FF)
             case .blush: return (0xA6597D, 0x51263F, 0xE5A0C2, 0xFFE9F4)
             case .silver: return (0x727D8A, 0x303743, 0xAAB4C3, 0xF0F5FF)
+            default:
+                guard let backdrop = self.telegramBackdrop else { preconditionFailure("Missing backdrop colors") }
+                return (backdrop.inner, backdrop.outer, backdrop.pattern, backdrop.text)
             }
         }
     }
 
     public enum Pattern: String, CaseIterable, Codable {
         case star, snowflake, heart, crown, anchor, lightning, fire, cupcake
+        case brokenHeart, vinylRecord, egg, paisley, trinityKnot, coconut, corn, peakedCap, highHeels
+
+        public var displayName: String {
+            switch self {
+            case .brokenHeart: return "Broken Heart"
+            case .vinylRecord: return "Vinyl Record"
+            case .trinityKnot: return "Trinity Knot"
+            case .peakedCap: return "Peaked Cap"
+            case .highHeels: return "High Heels"
+            default: return self.rawValue.capitalized
+            }
+        }
 
         public var assetName: String {
             switch self {
@@ -41,6 +75,15 @@ public enum CreatorCustomGiftLibrary {
             case .lightning: return "creator_bear_arcade_pattern"
             case .fire: return "creator_heart_pattern_fire"
             case .cupcake: return "creator_heart_pattern_cupcake"
+            case .brokenHeart: return "creator_heart_broken_pattern"
+            case .vinylRecord: return "creator_heart_pattern_vinyl_record"
+            case .egg: return "creator_heart_pattern_egg"
+            case .paisley: return "creator_heart_pattern_paisley"
+            case .trinityKnot: return "creator_heart_pattern_trinity_knot"
+            case .coconut: return "creator_heart_pattern_coconut"
+            case .corn: return "creator_heart_pattern_corn"
+            case .peakedCap: return "creator_heart_pattern_peaked_cap"
+            case .highHeels: return "creator_heart_pattern_high_heels"
             }
         }
 

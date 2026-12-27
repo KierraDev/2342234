@@ -81,14 +81,21 @@ final class CreatorCustomGiftEditor: UIViewController {
         self.preview.heightAnchor.constraint(equalToConstant: 238).isActive = true
         self.preview.setAnimation(self.animation)
 
-        let swatchRow = UIStackView()
-        swatchRow.distribution = .fillEqually
-        swatchRow.spacing = 6
-        for palette in GiftLibrary.Palette.allCases {
+        let swatchGrid = UIStackView()
+        swatchGrid.axis = .vertical
+        swatchGrid.spacing = 6
+        self.colorWell.supportsAlpha = false
+        self.colorWell.accessibilityLabel = self.tr("Свой цвет фона", "Custom background color")
+        self.colorWell.selectedColor = self.customColor.map { UIColor(rgb: UInt32(bitPattern: $0)) }
+        self.colorWell.addTarget(self, action: #selector(self.customColorChanged), for: .valueChanged)
+
+        let columns = 6
+        let palettes = GiftLibrary.Palette.allCases
+        let swatchViews: [UIView] = palettes.map { palette -> UIView in
             let button = UIButton(type: .system)
             button.backgroundColor = UIColor(rgb: UInt32(bitPattern: palette.colors.inner))
             button.layer.cornerRadius = 9
-            button.accessibilityLabel = palette.rawValue.capitalized
+            button.accessibilityLabel = palette.displayName
             button.addAction(UIAction { [weak self] _ in
                 guard let self else { return }
                 self.palette = palette
@@ -97,20 +104,17 @@ final class CreatorCustomGiftEditor: UIViewController {
                 self.update()
             }, for: .touchUpInside)
             self.swatches.append(button)
-            swatchRow.addArrangedSubview(button)
+            return button
+        } + [self.colorWell]
+        for offset in stride(from: 0, to: swatchViews.count, by: columns) {
+            let views = Array(swatchViews[offset ..< min(offset + columns, swatchViews.count)])
+            let row = UIStackView(arrangedSubviews: views + (views.count ..< columns).map { _ in UIView() })
+            row.distribution = .fillEqually
+            row.spacing = 6
+            row.heightAnchor.constraint(equalToConstant: 44).isActive = true
+            swatchGrid.addArrangedSubview(row)
         }
-        swatchRow.heightAnchor.constraint(equalToConstant: 44).isActive = true
-        self.colorWell.supportsAlpha = false
-        self.colorWell.accessibilityLabel = self.tr("Свой цвет фона", "Custom background color")
-        self.colorWell.selectedColor = self.customColor.map { UIColor(rgb: UInt32(bitPattern: $0)) }
-        self.colorWell.addTarget(self, action: #selector(self.customColorChanged), for: .valueChanged)
-        self.colorWell.widthAnchor.constraint(equalToConstant: 38).isActive = true
-        swatchRow.addArrangedSubview(self.colorWell)
-        swatchRow.distribution = .fill
-        for button in self.swatches.dropFirst() {
-            button.widthAnchor.constraint(equalTo: self.swatches[0].widthAnchor).isActive = true
-        }
-        fields.addArrangedSubview(self.row(self.tr("Фон", "Background"), control: swatchRow))
+        fields.addArrangedSubview(self.row(self.tr("Фон", "Background"), control: swatchGrid))
 
         self.patternButton.showsMenuAsPrimaryAction = true
         self.patternButton.contentHorizontalAlignment = .leading
@@ -191,6 +195,15 @@ final class CreatorCustomGiftEditor: UIViewController {
         case .lightning: return self.tr("Молния", "Lightning")
         case .fire: return self.tr("Пламя", "Flame")
         case .cupcake: return self.tr("Капкейк", "Cupcake")
+        case .brokenHeart: return self.tr("Разбитое сердце", "Broken Heart")
+        case .vinylRecord: return self.tr("Винил", "Vinyl Record")
+        case .egg: return self.tr("Яйцо", "Egg")
+        case .paisley: return self.tr("Пейсли", "Paisley")
+        case .trinityKnot: return self.tr("Узел троицы", "Trinity Knot")
+        case .coconut: return self.tr("Кокос", "Coconut")
+        case .corn: return self.tr("Кукуруза", "Corn")
+        case .peakedCap: return self.tr("Фуражка", "Peaked Cap")
+        case .highHeels: return self.tr("Туфли", "High Heels")
         }
     }
 
@@ -302,7 +315,7 @@ private final class CreatorCustomGiftPreview: UIView {
             self.tiles.forEach { $0.removeFromSuperview() }
             self.tiles.removeAll()
             if let pattern = appearance.pattern, let image = Self.symbol(pattern) {
-                for _ in 0 ..< 15 {
+                for _ in 0 ..< 35 {
                     let tile = UIImageView(image: image.withRenderingMode(.alwaysTemplate))
                     tile.contentMode = .scaleAspectFit
                     tile.alpha = 0.32
@@ -320,10 +333,11 @@ private final class CreatorCustomGiftPreview: UIView {
         super.layoutSubviews()
         self.gradient.frame = self.bounds
         for (index, tile) in self.tiles.enumerated() {
-            let row = index / 5
-            let column = index % 5
-            let x = self.bounds.width * (CGFloat(column) + 0.43 + (row.isMultiple(of: 2) ? 0 : 0.26)) / 5
-            tile.frame = CGRect(x: x - 13, y: CGFloat(row) * 55 + 12, width: 26, height: 26)
+            let row = index / 7
+            let column = index % 7
+            let x = self.bounds.width * (CGFloat(column) + (row.isMultiple(of: 2) ? 0.35 : 0.85)) / 7
+            let y = self.bounds.height * (CGFloat(row) + 0.5) / 5
+            tile.frame = CGRect(x: x - 11, y: y - 11, width: 22, height: 22)
         }
         self.animation.view?.frame = CGRect(x: self.bounds.midX - 78, y: 10, width: 156, height: 156)
         self.title.frame = CGRect(x: 12, y: 173, width: self.bounds.width - 24, height: 29)

@@ -137,6 +137,7 @@ public final class PeerInfoCoverComponent: Component {
     public let avatarTransitionFraction: CGFloat
     public let patternTransitionFraction: CGFloat
     public let patternIconScale: CGFloat
+    public let patternSpacingScale: CGFloat
     
     public init(
         context: AccountContext,
@@ -152,7 +153,8 @@ public final class PeerInfoCoverComponent: Component {
         gradientCenter: CGPoint = CGPoint(x: 0.5, y: 0.5),
         avatarTransitionFraction: CGFloat,
         patternTransitionFraction: CGFloat,
-        patternIconScale: CGFloat = 1.0
+        patternIconScale: CGFloat = 1.0,
+        patternSpacingScale: CGFloat = 1.0
     ) {
         self.context = context
         self.subject = subject
@@ -168,6 +170,7 @@ public final class PeerInfoCoverComponent: Component {
         self.avatarTransitionFraction = avatarTransitionFraction
         self.patternTransitionFraction = patternTransitionFraction
         self.patternIconScale = patternIconScale
+        self.patternSpacingScale = patternSpacingScale
     }
     
     public static func ==(lhs: PeerInfoCoverComponent, rhs: PeerInfoCoverComponent) -> Bool {
@@ -210,7 +213,7 @@ public final class PeerInfoCoverComponent: Component {
         if lhs.patternTransitionFraction != rhs.patternTransitionFraction {
             return false
         }
-        if lhs.patternIconScale != rhs.patternIconScale {
+        if lhs.patternIconScale != rhs.patternIconScale || lhs.patternSpacingScale != rhs.patternSpacingScale {
             return false
         }
         return true
@@ -587,8 +590,8 @@ public final class PeerInfoCoverComponent: Component {
             transition.containedViewLayoutTransition.updateFrameAdditive(view: self.backgroundPatternContainer, frame: backgroundPatternContainerFrame)
             transition.setAlpha(view: self.backgroundPatternContainer, alpha: component.patternTransitionFraction)
             
-            var baseDistance: CGFloat = component.avatarSize.width / 2.0 + 22.0
-            var baseRowDistance: CGFloat = 28.0
+            var baseDistance: CGFloat = (component.avatarSize.width / 2.0 + 22.0) * component.patternSpacingScale
+            var baseRowDistance: CGFloat = 28.0 * component.patternSpacingScale
             var baseItemSize: CGFloat = 26.0 * component.patternIconScale
             if availableSize.width <= 60.0 {
                 baseDistance *= 0.35
