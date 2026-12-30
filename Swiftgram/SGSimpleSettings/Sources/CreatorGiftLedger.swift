@@ -33,6 +33,7 @@ public struct CreatorGiftLedger: Codable, Equatable {
     public private(set) var upgradedBears: Set<String> = []
     private var upgradedBearVariants: [String: Int]?
     private var savedProfileGifts: [String: ProfileGift]?
+    private var removedProfileGiftKeys: Set<String>?
     private var craftingMaterials: Set<String>?
     private var craftedBears: Set<String>?
     private var craftedGiftData: [String: Data]?
@@ -94,7 +95,7 @@ public struct CreatorGiftLedger: Codable, Equatable {
 
     public var profileGifts: [ProfileGift] {
         return (self.savedProfileGifts ?? [:]).values.filter {
-            !self.isCraftingMaterial($0.key)
+            !self.isCraftingMaterial($0.key) && self.removedProfileGiftKeys?.contains($0.key) != true
         }.sorted { ($0.date, $0.key) > ($1.date, $1.key) }
     }
 
@@ -149,6 +150,16 @@ public struct CreatorGiftLedger: Codable, Equatable {
         }
     }
 
+    public static func removeProfileGift(_ key: String, accountId: Int64) {
+        Self.update(accountId: accountId) { ledger in
+            guard ledger.savedProfileGifts?[key] != nil else { return }
+            // Keep the gift for chat history and persist the removal across replays.
+            var removed = ledger.removedProfileGiftKeys ?? []
+            removed.insert(key)
+            ledger.removedProfileGiftKeys = removed
+        }
+    }
+
     public static let grinchCatalogVariantStart = Int.min
     // Keep saved ordinals tied to the catalogue that originally issued them.
     public static let seasonalCatalogVariantStart = Int.min / 2 + 1
@@ -182,7 +193,8 @@ public struct CreatorGiftLedger: Codable, Equatable {
         var committed = false
         Self.update(accountId: accountId) { ledger in
             guard keys.allSatisfy({ key in
-                guard let gift = ledger.savedProfileGifts?[key] else { return false }
+                guard let gift = ledger.savedProfileGifts?[key],
+                      ledger.removedProfileGiftKeys?.contains(key) != true else { return false }
                 return matchesBase(gift) && ledger.craftedGift(for: key) == nil
                     && ledger.upgradedGift(for: key) == nil && !ledger.upgradedBears.contains(key)
                     && !ledger.isCraftingMaterial(key)

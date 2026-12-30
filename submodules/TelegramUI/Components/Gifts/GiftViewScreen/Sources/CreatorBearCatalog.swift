@@ -259,6 +259,10 @@ public struct CreatorProfileGift {
         return kind
     }
 
+    public func removeFromProfile(context: AccountContext) {
+        CreatorGiftLedger.removeProfileGift(self.key, accountId: context.account.peerId.id._internalGetInt64Value())
+    }
+
     public func canCraft(with material: CreatorProfileGift) -> Bool {
         guard let kind = self.craftKind else { return false }
         return self.key != material.key && material.craftKind == kind

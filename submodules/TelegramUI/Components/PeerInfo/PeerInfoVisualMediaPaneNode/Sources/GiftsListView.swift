@@ -154,11 +154,13 @@ final class GiftsListView: UIView {
         let strings = presentationData.strings
         let materials = self.creatorGifts.filter { gift.canCraft(with: $0) }
         var items: [ContextMenuItem] = []
-        items.append(.action(ContextMenuActionItem(text: strings.Gift_Upgrade_Upgrade, icon: { theme in
-            generateTintedImage(image: UIImage(bundleImageName: "Item List/PremiumIcon"), color: theme.contextMenu.primaryColor)
-        }, action: { [weak self] controller, _ in
-            controller?.dismiss(completion: { self?.openCreatorUpgrade(gift) })
-        })))
+        if gift.product.canUpgrade {
+            items.append(.action(ContextMenuActionItem(text: strings.Gift_Upgrade_Upgrade, icon: { theme in
+                generateTintedImage(image: UIImage(bundleImageName: "Item List/PremiumIcon"), color: theme.contextMenu.primaryColor)
+            }, action: { [weak self] controller, _ in
+                controller?.dismiss(completion: { self?.openCreatorUpgrade(gift) })
+            })))
+        }
         if let kind = gift.craftKind {
             let fromLink = strings.baseLanguageCode.hasPrefix("ru") ? "Крафт по ссылке" : "Craft from link"
             for useLink in (kind == .bear ? [false, true] : [false]) {
@@ -187,6 +189,24 @@ final class GiftsListView: UIView {
                 })))
             }
         }
+        let removeTitle = strings.baseLanguageCode.hasPrefix("ru") ? "Удалить из профиля" : "Remove from profile"
+        items.append(.action(ContextMenuActionItem(text: removeTitle, textColor: .destructive, icon: { theme in
+            generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Delete"), color: theme.contextMenu.destructiveColor)
+        }, action: { [weak self] controller, _ in
+            controller?.dismiss(completion: {
+                guard let self, let parent = self.parentController else { return }
+                let message = strings.baseLanguageCode.hasPrefix("ru")
+                    ? "Подарок исчезнет из профиля. В чате он останется."
+                    : "The gift will be removed from your profile and will still appear in the chat."
+                let context = self.context
+                parent.present(textAlertController(context: context, title: nil, text: message, actions: [
+                    TextAlertAction(type: .genericAction, title: strings.Common_Cancel, action: {}),
+                    TextAlertAction(type: .destructiveAction, title: strings.Common_Delete, action: {
+                        gift.removeFromProfile(context: context)
+                    })
+                ]), in: .window(.root))
+            })
+        })))
         let preview = GiftContextPreviewController(context: self.context, gift: gift.product)
         let menu = makeContextController(context: self.context, presentationData: presentationData,
             source: .controller(ProfileGiftContextSource(controller: preview, sourceView: view)),
@@ -892,7 +912,7 @@ final class GiftsListView: UIView {
                                     self.parentController?.push(controller)
                                 }
                             },
-                            contextAction: self.isReordering || self.canSelect || (creatorGift != nil && !product.canUpgrade) ? nil : { [weak self] view, gesture in
+                            contextAction: self.isReordering || self.canSelect ? nil : { [weak self] view, gesture in
                                 guard let self else {
                                     return
                                 }
