@@ -205,22 +205,22 @@ public func creatorModeSettingsController(context: AccountContext) -> ViewContro
                     bearCommands.append(command)
                 }
             }
-            entries.append(.notice(id: 16, section: .commands, text: bearCommands.joined(separator: "\n")))
+            entries.append(.notice(id: 11, section: .commands, text: bearCommands.joined(separator: "\n")))
         }
-        entries.append(.disclosure(id: 11, section: .commands, link: .customGifts, text: language.hasPrefix("ru") ? "Свои подарки" : "Custom gifts"))
+        entries.append(.disclosure(id: 12, section: .commands, link: .customGifts, text: language.hasPrefix("ru") ? "Свои подарки" : "Custom gifts"))
         if settings.enabled {
             let balanceTitle = "\(i18n("CreatorMode.StarsBalance", language)) · \(ledger.balance) ⭐"
             if context.starsContext != nil {
-                entries.append(.disclosure(id: 12, section: .stars, link: .starsBalance, text: balanceTitle))
+                entries.append(.disclosure(id: 13, section: .stars, link: .starsBalance, text: balanceTitle))
             } else {
-                entries.append(.header(id: 12, section: .stars, text: balanceTitle, badge: nil))
+                entries.append(.header(id: 13, section: .stars, text: balanceTitle, badge: nil))
             }
-            entries.append(.disclosure(id: 13, section: .stars, link: .addStars, text: i18n("CreatorMode.AddStars", language)))
+            entries.append(.disclosure(id: 14, section: .stars, link: .addStars, text: i18n("CreatorMode.AddStars", language)))
             let russian = language.hasPrefix("ru")
             if !settings.usesGroupTarget {
-                entries.append(.disclosure(id: 14, section: .audio, link: .audioScene, text: russian ? "Подарки под трек" : "Gifts to music"))
+                entries.append(.disclosure(id: 15, section: .audio, link: .audioScene, text: russian ? "Подарки под трек" : "Gifts to music"))
             }
-            entries.append(.disclosure(id: 15, section: .audio, link: .stopAudioScene, text: russian ? "Остановить сценарий" : "Stop audio scene"))
+            entries.append(.disclosure(id: 16, section: .audio, link: .stopAudioScene, text: russian ? "Остановить сценарий" : "Stop audio scene"))
         }
 
         let controllerState = ItemListControllerState(
@@ -230,7 +230,7 @@ public func creatorModeSettingsController(context: AccountContext) -> ViewContro
             rightNavigationButton: nil,
             backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back)
         )
-        let listState = ItemListNodeState(presentationData: listPresentationData, entries: entries, style: .blocks)
+        let listState = ItemListNodeState(presentationData: listPresentationData, entries: entries.sorted(), style: .blocks)
         return (controllerState, (listState, arguments))
     }
     let controller = ItemListController(context: context, state: signal)
