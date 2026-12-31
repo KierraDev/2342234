@@ -58,7 +58,12 @@ final class CreatorCustomGiftController: UITableViewController, UIDocumentPicker
         let cell = UITableViewCell(style: .subtitle, reuseIdentifier: nil)
         cell.textLabel?.text = gift.title
         let command = "gift custom \(gift.alias)"
-        cell.detailTextLabel?.text = gift.appearance.map { "\(command)  ?  #\($0.number)" } ?? command
+        if let appearance = gift.appearance {
+            cell.detailTextLabel?.text = "NFT #\(appearance.number) \u{00B7} \(command)"
+        } else {
+            let type = self.tr("Обычный", "Regular")
+            cell.detailTextLabel?.text = "\(type) \u{00B7} \(command)"
+        }
         cell.accessoryType = .disclosureIndicator
         return cell
     }

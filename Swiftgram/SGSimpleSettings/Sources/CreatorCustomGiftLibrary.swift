@@ -107,6 +107,10 @@ public enum CreatorCustomGiftLibrary {
             self.customColor = customColor
         }
 
+        public var isValid: Bool {
+            return !self.modelName.isEmpty && self.modelName.count <= 64 && self.number > 0
+        }
+
         public var colors: (inner: Int32, outer: Int32, pattern: Int32, text: Int32) {
             guard let customColor else { return self.palette.colors }
             func mix(with other: Int32, amount: Double) -> Int32 {
@@ -161,12 +165,13 @@ public enum CreatorCustomGiftLibrary {
     }
 
     // Mutations are called on the main queue by the library screen.
-    public static func save(accountId: Int64, id: Int64?, alias: String, title: String, animation: Data?, appearance: Appearance) throws {
+    public static func save(accountId: Int64, id: Int64?, alias: String, title: String, animation: Data?, appearance: Appearance?) throws {
         let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let alias = CreatorChatCommand.customAliasFromInput(alias),
               !title.isEmpty, title.count <= 64 else { throw SaveError.invalidName }
-        guard !appearance.modelName.isEmpty, appearance.modelName.count <= 64,
-              appearance.number > 0 else { throw SaveError.invalidAppearance }
+        if let appearance {
+            guard appearance.isValid else { throw SaveError.invalidAppearance }
+        }
         var gifts = try self.load(accountId: accountId)
         guard !gifts.contains(where: { $0.alias == alias && $0.id != id }) else { throw SaveError.duplicateCommand }
 

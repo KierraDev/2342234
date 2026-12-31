@@ -17,6 +17,8 @@ final class CreatorCustomGiftEditor: UIViewController {
     private let isImport: Bool
     private let saved: () -> Void
     private let preview = CreatorCustomGiftPreview()
+    private let giftTypeControl = UISegmentedControl()
+    private let collectibleFields = UIStackView()
     private let titleField = UITextField()
     private let aliasField = UITextField()
     private let modelField = UITextField()
@@ -77,9 +79,22 @@ final class CreatorCustomGiftEditor: UIViewController {
             fields.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -32)
         ])
 
+        self.giftTypeControl.insertSegment(withTitle: self.tr("Обычный", "Regular"), at: 0, animated: false)
+        self.giftTypeControl.insertSegment(withTitle: "NFT", at: 1, animated: false)
+        self.giftTypeControl.selectedSegmentIndex = self.entry?.appearance == nil ? 0 : 1
+        self.giftTypeControl.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+        self.giftTypeControl.addTarget(self, action: #selector(self.fieldsChanged), for: .valueChanged)
+        fields.addArrangedSubview(self.row(self.tr("Тип подарка", "Gift type"), control: self.giftTypeControl))
+
         fields.addArrangedSubview(self.preview)
         self.preview.heightAnchor.constraint(equalToConstant: 238).isActive = true
         self.preview.setAnimation(self.animation)
+
+        fields.addArrangedSubview(self.row(self.tr("Название подарка", "Gift name"), control: self.field(self.titleField, placeholder: self.tr("Зимний мишка", "Winter Bear"))))
+
+        self.collectibleFields.axis = .vertical
+        self.collectibleFields.spacing = 14
+        fields.addArrangedSubview(self.collectibleFields)
 
         let swatchGrid = UIStackView()
         swatchGrid.axis = .vertical
@@ -114,14 +129,13 @@ final class CreatorCustomGiftEditor: UIViewController {
             row.heightAnchor.constraint(equalToConstant: 44).isActive = true
             swatchGrid.addArrangedSubview(row)
         }
-        fields.addArrangedSubview(self.row(self.tr("Фон", "Background"), control: swatchGrid))
+        self.collectibleFields.addArrangedSubview(self.row(self.tr("Фон", "Background"), control: swatchGrid))
 
         self.patternButton.showsMenuAsPrimaryAction = true
         self.patternButton.contentHorizontalAlignment = .leading
         self.patternButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
-        fields.addArrangedSubview(self.row(self.tr("Узор", "Pattern"), control: self.patternButton))
+        self.collectibleFields.addArrangedSubview(self.row(self.tr("Узор", "Pattern"), control: self.patternButton))
 
-        fields.addArrangedSubview(self.row(self.tr("Название подарка", "Gift name"), control: self.field(self.titleField, placeholder: self.tr("Зимний мишка", "Winter Bear"))))
         let modelRow = UIStackView(arrangedSubviews: [
             self.row(self.tr("Название модели", "Model name"), control: self.field(self.modelField, placeholder: "Winter")),
             self.row(self.tr("Номер", "Number"), control: self.field(self.numberField, placeholder: "12045"))
@@ -129,7 +143,7 @@ final class CreatorCustomGiftEditor: UIViewController {
         modelRow.distribution = .fillEqually
         modelRow.spacing = 12
         self.numberField.keyboardType = .numberPad
-        fields.addArrangedSubview(modelRow)
+        self.collectibleFields.addArrangedSubview(modelRow)
         self.aliasField.autocapitalizationType = .none
         self.aliasField.autocorrectionType = .no
         self.aliasField.keyboardType = .asciiCapable
@@ -176,7 +190,8 @@ final class CreatorCustomGiftEditor: UIViewController {
         self.update()
     }
 
-    private var appearance: GiftLibrary.Appearance {
+    private var appearance: GiftLibrary.Appearance? {
+        guard self.giftTypeControl.selectedSegmentIndex == 1 else { return nil }
         return .init(
             modelName: (self.modelField.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
             number: Int32(self.numberField.text ?? "") ?? 0,
@@ -209,6 +224,7 @@ final class CreatorCustomGiftEditor: UIViewController {
 
     private func update() {
         let appearance = self.appearance
+        self.collectibleFields.isHidden = appearance == nil
         let title = (self.titleField.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let alias = CreatorChatCommand.customAliasFromInput(self.aliasField.text ?? "")
         self.commandExample.text = alias.map { "gift custom \($0)" }
@@ -229,7 +245,7 @@ final class CreatorCustomGiftEditor: UIViewController {
             button.accessibilityTraits = selected ? [.button, .selected] : .button
         }
         self.navigationItem.rightBarButtonItem?.isEnabled = !title.isEmpty && title.count <= 64
-            && !appearance.modelName.isEmpty && appearance.modelName.count <= 64 && appearance.number > 0
+            && (appearance?.isValid ?? true)
             && alias != nil
     }
 
@@ -274,6 +290,7 @@ private final class CreatorCustomGiftPreview: UIView {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
+        self.backgroundColor = .secondarySystemGroupedBackground
         self.layer.cornerRadius = 18
         self.clipsToBounds = true
         self.gradient.type = .radial
@@ -304,17 +321,26 @@ private final class CreatorCustomGiftPreview: UIView {
         self.setNeedsLayout()
     }
 
-    func update(title: String, appearance: GiftLibrary.Appearance) {
-        let colors = appearance.colors
-        self.gradient.colors = [UIColor(rgb: UInt32(bitPattern: colors.inner)).cgColor, UIColor(rgb: UInt32(bitPattern: colors.outer)).cgColor]
-        self.title.text = appearance.number > 0 ? "\(title) #\(appearance.number)" : title
-        self.model.text = appearance.modelName
-        self.model.textColor = UIColor(rgb: UInt32(bitPattern: colors.text))
-        if self.pattern != appearance.pattern {
-            self.pattern = appearance.pattern
+    func update(title: String, appearance: GiftLibrary.Appearance?) {
+        self.gradient.isHidden = appearance == nil
+        self.model.isHidden = appearance == nil
+        self.title.textColor = appearance == nil ? .label : .white
+        self.title.text = title
+        if let appearance {
+            let colors = appearance.colors
+            self.gradient.colors = [UIColor(rgb: UInt32(bitPattern: colors.inner)).cgColor, UIColor(rgb: UInt32(bitPattern: colors.outer)).cgColor]
+            if appearance.number > 0 {
+                self.title.text = "\(title) #\(appearance.number)"
+            }
+            self.model.text = appearance.modelName
+            self.model.textColor = UIColor(rgb: UInt32(bitPattern: colors.text))
+        }
+        let selectedPattern = appearance?.pattern
+        if self.pattern != selectedPattern {
+            self.pattern = selectedPattern
             self.tiles.forEach { $0.removeFromSuperview() }
             self.tiles.removeAll()
-            if let pattern = appearance.pattern, let image = Self.symbol(pattern) {
+            if let selectedPattern, let image = Self.symbol(selectedPattern) {
                 for _ in 0 ..< 35 {
                     let tile = UIImageView(image: image.withRenderingMode(.alwaysTemplate))
                     tile.contentMode = .scaleAspectFit
@@ -324,8 +350,10 @@ private final class CreatorCustomGiftPreview: UIView {
                 }
             }
         }
-        let tint = UIColor(rgb: UInt32(bitPattern: colors.pattern))
-        self.tiles.forEach { $0.tintColor = tint }
+        if let color = appearance?.colors.pattern {
+            let tint = UIColor(rgb: UInt32(bitPattern: color))
+            self.tiles.forEach { $0.tintColor = tint }
+        }
         self.setNeedsLayout()
     }
 
