@@ -98,7 +98,8 @@ public enum CreatorChatCommand: Equatable {
 
     public static let archivedGifts: [Int64: (alias: String, title: String)] = [
         classicBearId: ("classicbear", "Teddy Bear"),
-        5868290979907241513: ("holidaybear", "Holiday Teddy Bear"),
+        5868290979907241513: ("angelbear", "Angel Teddy Bear"),
+        5884084605446784134: ("santabear", "Santa Teddy Bear"),
         5992502615223568003: ("halloweenbear", "Halloween Teddy Bear"),
         5974210632977745012: ("footballbear", "Football Teddy Bear"),
         6026193266406327981: ("hammerbear", "Hammer Teddy Bear"),
@@ -114,6 +115,7 @@ public enum CreatorChatCommand: Equatable {
     public static let regularGiftAliases: [String: Int64] = [
         "heart": 5170145012310081615, "loveheart": 5170145012310081615,
         "bear": classicBearId, "teddybear": classicBearId,
+        "holidaybear": 5868290979907241513,
         "box": 5170250947678437525, "giftbox": 5170250947678437525,
         "rose": 5168103777563050263, "redrose": 5168103777563050263,
         "cake": 5170144170496491616, "birthdaycake": 5170144170496491616,
@@ -271,6 +273,9 @@ extension CreatorGiftCommand {
         assert(CreatorChatCommand.catalogGiftMatches("snow-day-bear", id: 123, title: "Snow Day Bear", auctionSlug: nil))
         assert(!CreatorChatCommand.catalogGiftMatches("bear", id: 5868290979907241513, title: "Teddy Bear", auctionSlug: nil))
         assert(CreatorChatCommand.isCatalogBear(title: nil, stickerText: "\u{1F9F8}"))
+        assert(CreatorChatCommand.regularGiftId("angel-bear") == 5868290979907241513)
+        assert(CreatorChatCommand.regularGiftId("holidaybear") == 5868290979907241513)
+        assert(CreatorChatCommand.regularGiftId("santa-bear") == 5884084605446784134)
         for (id, gift) in CreatorChatCommand.archivedGifts {
             assert(CreatorChatCommand.parse("gift \(gift.alias) caption") == .regular(query: gift.alias, caption: "caption"))
             assert(CreatorChatCommand.parse("gift regular \(id)")?.isRecognizedPreview == true)

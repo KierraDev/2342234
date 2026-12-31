@@ -193,7 +193,7 @@ public func creatorModeSettingsController(context: AccountContext) -> ViewContro
         entries.append(.header(id: 9, section: .commands, text: i18n("CreatorMode.Commands", language), badge: nil))
         entries.append(.notice(id: 10, section: .commands, text: i18n("CreatorMode.CommandExamples", language)))
         if settings.enabled {
-            var bearCommands = ["gift bear", "gift holidaybear"]
+            var bearCommands = ["gift bear", "gift angelbear", "gift santabear"]
             for item in catalog ?? [] {
                 guard case let .generic(gift) = item,
                       CreatorChatCommand.archivedGifts[gift.id] == nil,
