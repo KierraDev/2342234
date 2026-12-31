@@ -758,17 +758,13 @@ public class ChatMessageGiftBubbleContentNode: ChatMessageBubbleContentNode {
                                         }
                                     }
                                 }
-                                let isCustomGift = item.attributes.isCreatorGiftPreview && CreatorCustomGiftLibrary.isCustomId(gift.id)
-                                if isCustomGift {
-                                    title = gift.title ?? item.presentationData.strings.Notification_StarGift_Gift
-                                    attributedString = nil
-                                } else if item.attributes.isCreatorGiftPreview, !isSelfGift {
+                                if item.attributes.isCreatorGiftPreview, !isSelfGift {
                                     title = item.presentationData.strings.Notification_StarGift_Gift
                                 }
                                 if let giftText, !giftText.isEmpty {
                                     text = giftText
                                     entities = giftEntities ?? []
-                                } else if !isCustomGift {
+                                } else {
                                     if isRefunded {
                                         text = item.presentationData.strings.Notification_StarGift_Subtitle_Refunded
                                     } else if upgraded {

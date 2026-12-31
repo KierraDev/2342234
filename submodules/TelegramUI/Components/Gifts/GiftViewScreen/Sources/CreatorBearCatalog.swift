@@ -189,12 +189,16 @@ public struct CreatorBearCatalog {
                 themePeerId: nil, peerColor: nil, hostPeerId: nil, minOfferStars: nil, craftChancePermille: nil
             ))
         }
-        return .generic(StarGift.Gift(
-            id: entry.id, title: entry.title, file: file, price: 0, convertStars: 0,
+        return .generic(Self.customRegularGift(id: entry.id, title: entry.title, file: file))
+    }
+
+    public static func customRegularGift(id: Int64, title: String?, file: TelegramMediaFile) -> StarGift.Gift {
+        return StarGift.Gift(
+            id: id, title: title, file: file, price: 15, convertStars: 0,
             availability: nil, soldOut: nil, flags: [], upgradeStars: nil, releasedBy: nil,
             perUserLimit: nil, lockedUntilDate: nil, auctionSlug: nil, auctionGiftsPerRound: nil,
             auctionStartDate: nil, upgradeVariantsCount: nil, background: nil
-        ))
+        )
     }
 
     public static func restoreCustomAnimation(context: AccountContext, gift: StarGift) {

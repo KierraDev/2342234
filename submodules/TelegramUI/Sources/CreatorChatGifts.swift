@@ -246,7 +246,11 @@ final class CreatorChatGiftResolver {
                    let saved = try? decoder.decode(StarGift.self, from: data),
                    CreatorBearCatalog.customGift(saved, matches: alias) {
                     CreatorBearCatalog.restoreCustomAnimation(context: self.context, gift: saved)
-                    gift = saved
+                    if case let .generic(previous) = saved, previous.price == 0 {
+                        gift = .generic(CreatorBearCatalog.customRegularGift(id: previous.id, title: previous.title, file: previous.file))
+                    } else {
+                        gift = saved
+                    }
                 } else if let cached = customByAlias[alias] {
                     gift = cached
                 } else if let entry = custom.first(where: { $0.alias == alias }),
