@@ -33,6 +33,7 @@ private enum CreatorModeLink: Hashable {
     case audioScene
     case stopAudioScene
     case customGifts
+    case giftRules
 }
 
 private typealias CreatorModeEntry = SGItemListUIEntry<CreatorModeSection, CreatorModeToggle, AnyHashable, AnyHashable, CreatorModeLink, AnyHashable>
@@ -57,6 +58,7 @@ public func creatorModeSettingsController(context: AccountContext) -> ViewContro
     var presentAmount: (() -> Void)?
     var presentAudio: (() -> Void)?
     var presentCustomGifts: (() -> Void)?
+    var presentGiftRules: (() -> Void)?
     var pushController: ((ViewController) -> Void)?
     let arguments = CreatorModeArguments(context: context, setBoolValue: { setting, value in
         _ = updateSettings { updated in
@@ -68,6 +70,10 @@ public func creatorModeSettingsController(context: AccountContext) -> ViewContro
             }
         }
     }, openDisclosureLink: { link in
+        if link == .giftRules {
+            presentGiftRules?()
+            return
+        }
         if link == .customGifts {
             presentCustomGifts?()
             return
@@ -208,19 +214,20 @@ public func creatorModeSettingsController(context: AccountContext) -> ViewContro
             entries.append(.notice(id: 11, section: .commands, text: bearCommands.joined(separator: "\n")))
         }
         entries.append(.disclosure(id: 12, section: .commands, link: .customGifts, text: language.hasPrefix("ru") ? "Свои подарки" : "Custom gifts"))
+        entries.append(.disclosure(id: 13, section: .commands, link: .giftRules, text: language.hasPrefix("ru") ? "Крафт и улучшения" : "Crafting and upgrades"))
         if settings.enabled {
             let balanceTitle = "\(i18n("CreatorMode.StarsBalance", language)) · \(ledger.balance) ⭐"
             if context.starsContext != nil {
-                entries.append(.disclosure(id: 13, section: .stars, link: .starsBalance, text: balanceTitle))
+                entries.append(.disclosure(id: 15, section: .stars, link: .starsBalance, text: balanceTitle))
             } else {
-                entries.append(.header(id: 13, section: .stars, text: balanceTitle, badge: nil))
+                entries.append(.header(id: 15, section: .stars, text: balanceTitle, badge: nil))
             }
-            entries.append(.disclosure(id: 14, section: .stars, link: .addStars, text: i18n("CreatorMode.AddStars", language)))
+            entries.append(.disclosure(id: 16, section: .stars, link: .addStars, text: i18n("CreatorMode.AddStars", language)))
             let russian = language.hasPrefix("ru")
             if !settings.usesGroupTarget {
-                entries.append(.disclosure(id: 15, section: .audio, link: .audioScene, text: russian ? "Подарки под трек" : "Gifts to music"))
+                entries.append(.disclosure(id: 18, section: .audio, link: .audioScene, text: russian ? "Подарки под трек" : "Gifts to music"))
             }
-            entries.append(.disclosure(id: 16, section: .audio, link: .stopAudioScene, text: russian ? "Остановить сценарий" : "Stop audio scene"))
+            entries.append(.disclosure(id: 19, section: .audio, link: .stopAudioScene, text: russian ? "Остановить сценарий" : "Stop audio scene"))
         }
 
         let controllerState = ItemListControllerState(
@@ -237,6 +244,11 @@ public func creatorModeSettingsController(context: AccountContext) -> ViewContro
     presentCustomGifts = { [weak controller] in
         let russian = context.sharedContext.currentPresentationData.with { $0.strings.baseLanguageCode.hasPrefix("ru") }
         let screen = CreatorCustomGiftController(accountId: accountId, russian: russian)
+        controller?.present(UINavigationController(rootViewController: screen), animated: true)
+    }
+    presentGiftRules = { [weak controller] in
+        let russian = context.sharedContext.currentPresentationData.with { $0.strings.baseLanguageCode.hasPrefix("ru") }
+        let screen = CreatorGiftRulesController(context: context, russian: russian)
         controller?.present(UINavigationController(rootViewController: screen), animated: true)
     }
     presentAudio = { [weak controller] in

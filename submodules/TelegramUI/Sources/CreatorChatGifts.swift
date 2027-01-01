@@ -235,7 +235,7 @@ final class CreatorChatGiftResolver {
                 } else {
                     gifts[id] = creatorRegularGiftAction(
                         gift, caption: caption, entities: captionEntities[id], senderId: displaySender,
-                        canUpgrade: CreatorLocalUpgrade.kind(for: gift.id) != nil && !ledger.isCraftingMaterial(key)
+                        canUpgrade: (CreatorLocalUpgrade.kind(for: gift.id) != nil || ledger.outcomeRule(for: gift.id, operation: .upgrade) != nil) && !ledger.isCraftingMaterial(key)
                     )
                 }
             }
@@ -263,7 +263,15 @@ final class CreatorChatGiftResolver {
                 let displaySender = outgoing ? self.context.account.peerId : senderId
                 switch gift {
                 case let .generic(gift):
-                    gifts[id] = creatorRegularGiftAction(gift, caption: caption, entities: captionEntities[id], senderId: displaySender, canUpgrade: false)
+                    let key = creatorGiftKey(id)
+                    if let upgraded = CreatorCollectibleGift.savedUpgradeResult(context: self.context, ledger: ledger, key: key) {
+                        gifts[id] = creatorUniqueGiftAction(upgraded, caption: caption, entities: captionEntities[id], senderId: displaySender)
+                    } else if let crafted = CreatorCollectibleGift.savedCraftResult(context: self.context, ledger: ledger, key: key) {
+                        gifts[id] = creatorUniqueGiftAction(crafted, caption: caption, entities: captionEntities[id], senderId: displaySender, isCrafted: true)
+                    } else {
+                        let canUpgrade = ledger.outcomeRule(for: gift.id, operation: .upgrade) != nil && !ledger.isCraftingMaterial(key)
+                        gifts[id] = creatorRegularGiftAction(gift, caption: caption, entities: captionEntities[id], senderId: displaySender, canUpgrade: canUpgrade)
+                    }
                 case let .unique(gift):
                     gifts[id] = creatorUniqueGiftAction(gift, caption: caption, entities: captionEntities[id], senderId: displaySender)
                 }

@@ -4932,8 +4932,16 @@ public final class SharedAccountContextImpl: SharedAccountContext {
         return GiftCraftScreen(context: context, gift: gift, profileGiftsContext: profileGiftsContext)
     }
     
-    public func makeCreatorGiftCraftScreen(context: AccountContext, gifts: [ProfileGiftsContext.State.StarGift], craft: @escaping ([Int]) -> Signal<StarGift.UniqueGift?, NoError>) -> ViewController {
-        return CreatorGiftCraftScreen(context: context, gifts: gifts, craft: craft)
+    public func creatorGiftBundledModels(giftId: Int64) -> [String] {
+        return CreatorLocalUpgrade.bundledModels(for: giftId)
+    }
+
+    public func creatorGiftOfficialModels(context: AccountContext, giftId: Int64) -> Signal<[StarGift.UniqueGift.Attribute], NoError> {
+        return CreatorLocalUpgrade.officialModels(context: context, giftId: giftId)
+    }
+
+    public func makeCreatorGiftCraftScreen(context: AccountContext, gifts: [ProfileGiftsContext.State.StarGift], price: Int64, craft: @escaping ([Int]) -> Signal<StarGift.UniqueGift?, NoError>) -> ViewController {
+        return CreatorGiftCraftScreen(context: context, gifts: gifts, price: price, craft: craft)
     }
 
     public func makeGiftDemoScreen(context: AccountContext) -> ViewController {

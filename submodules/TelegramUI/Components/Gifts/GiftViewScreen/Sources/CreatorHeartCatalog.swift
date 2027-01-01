@@ -83,8 +83,11 @@ enum CreatorHeartCatalog {
         return Self.editions.flatMap { $0.appearance(context: context, crafted: crafted) ?? [] }
     }
 
-    static func gift(context: AccountContext, giftId: Int64, number: Int32, crafted: Bool) -> StarGift.UniqueGift? {
-        guard let edition = Self.editions.randomElement(),
+    static var modelNames: [String] { Self.editions.map(\.title) }
+
+    static func gift(context: AccountContext, giftId: Int64, number: Int32, crafted: Bool, model: String? = nil) -> StarGift.UniqueGift? {
+        let selected = model.flatMap { name in Self.editions.first { $0.title == name } }
+        guard let edition = model == nil ? Self.editions.randomElement() : selected,
               let appearance = edition.appearance(context: context, crafted: crafted) else { return nil }
         return StarGift.UniqueGift(
             id: -Int64(number) - 1, giftId: giftId, title: "Heart", number: number, slug: "creator-preview-heart-\(number)",

@@ -11,6 +11,7 @@ import GiftViewScreen
 public final class CreatorGiftCraftScreen: ViewController {
     private let context: AccountContext
     private let gifts: [ProfileGiftsContext.State.StarGift]
+    private let price: Int64
     private let craft: ([Int]) -> Signal<StarGift.UniqueGift?, NoError>
     private let presentationData: PresentationData
     private let table = ComponentView<Empty>()
@@ -23,9 +24,10 @@ public final class CreatorGiftCraftScreen: ViewController {
     private var isCrafting = false
     private var result: StarGift.UniqueGift?
 
-    public init(context: AccountContext, gifts: [ProfileGiftsContext.State.StarGift], craft: @escaping ([Int]) -> Signal<StarGift.UniqueGift?, NoError>) {
+    public init(context: AccountContext, gifts: [ProfileGiftsContext.State.StarGift], price: Int64, craft: @escaping ([Int]) -> Signal<StarGift.UniqueGift?, NoError>) {
         self.context = context
         self.gifts = gifts
+        self.price = price
         self.craft = craft
         let presentationData = context.sharedContext.currentPresentationData.with { $0 }
         self.presentationData = presentationData
@@ -126,7 +128,7 @@ public final class CreatorGiftCraftScreen: ViewController {
         } else if self.result != nil {
             title = russian ? "Посмотреть подарок" : "View gift"
         } else {
-            title = "\(strings.Gift_View_Context_Craft) · \(self.selected.count)/4"
+            title = self.price > 0 ? "\(strings.Gift_View_Context_Craft) · ★ \(self.price)" : "\(strings.Gift_View_Context_Craft) · \(self.selected.count)/4"
         }
         self.button.setTitle(title, for: .normal)
         self.button.isEnabled = !running && self.selected.count >= 2

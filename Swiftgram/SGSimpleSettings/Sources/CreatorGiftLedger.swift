@@ -34,6 +34,7 @@ public struct CreatorGiftLedger: Codable, Equatable {
     private var upgradedBearVariants: [String: Int]?
     private var savedProfileGifts: [String: ProfileGift]?
     private var removedProfileGiftKeys: Set<String>?
+    private var outcomeRules: [String: CreatorGiftOutcomeRule]?
     private var craftingMaterials: Set<String>?
     private var craftedBears: Set<String>?
     private var craftedGiftData: [String: Data]?
@@ -115,6 +116,29 @@ public struct CreatorGiftLedger: Codable, Equatable {
         return self.upgradedGiftData?[id]
     }
 
+    public var configuredGiftIds: Set<Int64> {
+        return Set((self.outcomeRules ?? [:]).keys.compactMap { key in
+            key.split(separator: ":").last.flatMap { Int64($0) }
+        })
+    }
+
+    public func outcomeRule(for giftId: Int64, operation: CreatorGiftOutcomeRule.Operation) -> CreatorGiftOutcomeRule? {
+        return self.outcomeRules?["\(operation.rawValue):\(giftId)"]
+    }
+
+    public static func currentOutcomeRule(accountId: Int64, giftId: Int64, operation: CreatorGiftOutcomeRule.Operation) -> CreatorGiftOutcomeRule? {
+        return Self.load(accountId: accountId).outcomeRule(for: giftId, operation: operation)
+    }
+
+    public static func setOutcomeRule(_ rule: CreatorGiftOutcomeRule?, for giftId: Int64, operation: CreatorGiftOutcomeRule.Operation, accountId: Int64) {
+        guard giftId != 0, rule?.isValid != false else { return }
+        Self.update(accountId: accountId) { ledger in
+            var rules = ledger.outcomeRules ?? [:]
+            rules["\(operation.rawValue):\(giftId)"] = rule
+            ledger.outcomeRules = rules
+        }
+    }
+
     public static func availableStars(accountId: Int64) -> Int64 {
         return Self.load(accountId: accountId).balance
     }
@@ -187,12 +211,12 @@ public struct CreatorGiftLedger: Codable, Equatable {
         return committed
     }
 
-    public static func craftGift(_ id: String, consuming materialIds: [String], result: Data, accountId: Int64, matchesBase: (ProfileGift) -> Bool) -> Bool {
+    public static func craftGift(_ id: String, consuming materialIds: [String], result: Data, price: Int64 = 0, accountId: Int64, matchesBase: (ProfileGift) -> Bool) -> Bool {
         let keys = Set([id] + materialIds)
         guard (1 ... 3).contains(materialIds.count), keys.count == materialIds.count + 1 else { return false }
         var committed = false
         Self.update(accountId: accountId) { ledger in
-            guard keys.allSatisfy({ key in
+            guard price >= 0, ledger.balance >= price, keys.allSatisfy({ key in
                 guard let gift = ledger.savedProfileGifts?[key],
                       ledger.removedProfileGiftKeys?.contains(key) != true else { return false }
                 return matchesBase(gift) && ledger.craftedGift(for: key) == nil
@@ -203,6 +227,7 @@ public struct CreatorGiftLedger: Codable, Equatable {
             var results = ledger.craftedGiftData ?? [:]
             results[id] = result
             ledger.craftedGiftData = results
+            ledger.spentStars = (ledger.spentStars ?? 0) + price
             committed = true
         }
         return committed

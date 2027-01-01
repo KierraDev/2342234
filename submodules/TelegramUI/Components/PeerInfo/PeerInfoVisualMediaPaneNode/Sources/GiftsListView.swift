@@ -161,9 +161,9 @@ final class GiftsListView: UIView {
                 controller?.dismiss(completion: { self?.openCreatorUpgrade(gift) })
             })))
         }
-        if let kind = gift.craftKind {
+        if gift.canCraft {
             let fromLink = strings.baseLanguageCode.hasPrefix("ru") ? "Крафт по ссылке" : "Craft from link"
-            for useLink in (kind == .bear ? [false, true] : [false]) {
+            for useLink in (gift.supportsCraftFromLink ? [false, true] : [false]) {
                 let title = useLink ? fromLink : strings.Gift_View_Context_Craft
                 items.append(.action(ContextMenuActionItem(text: title, icon: { theme in
                     generateTintedImage(image: UIImage(bundleImageName: useLink ? "Chat/Context Menu/Link" : "Premium/Craft/Craft"), color: theme.contextMenu.primaryColor)
@@ -217,7 +217,7 @@ final class GiftsListView: UIView {
     private func openCreatorCraft(_ gift: CreatorProfileGift, materials: [CreatorProfileGift], target: String?) {
         let context = self.context
         let controller = context.sharedContext.makeCreatorGiftCraftScreen(
-            context: context, gifts: [gift.product] + materials.map(\.product),
+            context: context, gifts: [gift.product] + materials.map(\.product), price: gift.craftPrice,
             craft: { indices in
                 let selected = indices.compactMap { index -> CreatorProfileGift? in
                     guard index > 0, index <= materials.count else { return nil }
